@@ -71,6 +71,9 @@ var noGuide = []string{
 	"falcon_cloud search_suppression_rules", "falcon_cloud search_groups",
 	"falcon_discover search_logins", "falcon_discover search_accounts",
 	"falcon_sensor search_kernels", "falcon_sensor search_installers",
+	"falcon_case list_access_tags", "falcon_report search_ngsiem_reports",
+	"falcon_patch search_assessments", "falcon_patch search_assessment_scans", "falcon_patch search_deployments",
+	"falcon_patch search_executions", "falcon_patch search_host_deployments", "falcon_patch search_host_deployment_patches",
 }
 
 func TestEveryFilterNamesAGuide(t *testing.T) {

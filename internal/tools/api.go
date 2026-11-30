@@ -57,6 +57,9 @@ var apiWrites = map[string]string{
 	"entities_rules_patch_v1":  "detection-remove", // can disable a rule
 	"entities_rules_delete_v1": "detection-remove",
 
+	// Superseded by v2, which falcon_case add_alert_evidence sends.
+	"entities_alert_evidence_post_v1": "triage",
+
 	// An agent's blast radius is whatever it does, like a workflow's.
 	"InvokeAgentVersionExternalV1":   "workflows",
 	"InvokePublishedAgentExternalV1": "workflows",

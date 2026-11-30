@@ -343,8 +343,12 @@ func TestCaseWrites(t *testing.T) {
 	}{
 		{map[string]any{"action": "create", "body": map[string]any{"name": "n", "severity": 3}}, "PUT", "/cases/entities/cases/v2", `{"name":"n","severity":3}`},
 		{map[string]any{"action": "update", "id": "c1", "body": map[string]any{"status": "closed"}}, "PATCH", "/cases/entities/cases/v2", `{"fields":{"status":"closed"},"id":"c1"}`},
-		{map[string]any{"action": "add_alert_evidence", "id": "c1", "ids": []string{"a:1"}}, "POST", "/cases/entities/alert-evidence/v1", `{"alerts":[{"id":"a:1"}],"id":"c1"}`},
+		{map[string]any{"action": "add_alert_evidence", "id": "c1", "ids": []string{"a:1"}}, "POST", "/cases/entities/alert-evidence/v2", `{"alerts":[{"id":"a:1"}],"id":"c1"}`},
 		{map[string]any{"action": "add_event_evidence", "id": "c1", "ids": []string{"e1"}}, "POST", "/cases/entities/event-evidence/v1", `{"events":[{"id":"e1"}],"id":"c1"}`},
+		{map[string]any{"action": "add_user_evidence", "id": "c1", "ids": []string{"u1"}}, "POST", "/cases/entities/user-evidence/v1", `{"id":"c1","users":[{"id":"u1"}]}`},
+		{map[string]any{"action": "add_custom_evidence", "id": "c1", "body": []any{map[string]any{"name": "n", "type": "t"}}}, "POST", "/cases/entities/custom-evidence/v1", `{"case_id":"c1","evidence":[{"name":"n","type":"t"}]}`},
+		{map[string]any{"action": "add_access_tags", "id": "c1", "ids": []string{"at1"}}, "POST", "/cases/entities/case-access-tags/v1", `{"access_tag_ids":["at1"],"id":"c1"}`},
+		{map[string]any{"action": "remove_access_tags", "id": "c1", "ids": []string{"at1"}}, "DELETE", "/cases/entities/case-access-tags/v1", ``},
 		{map[string]any{"action": "add_tags", "id": "c1", "tags": []string{"t"}}, "POST", "/cases/entities/case-tags/v1", `{"id":"c1","tags":["t"]}`},
 		{map[string]any{"action": "remove_tags", "id": "c1", "tags": []string{"t"}}, "DELETE", "/cases/entities/case-tags/v1", ``},
 	} {
@@ -362,6 +366,11 @@ func TestCaseWrites(t *testing.T) {
 		t.Errorf("remove_tags query = %s", f.seen[0].Query)
 	}
 	f.reset()
+	call("falcon_case", map[string]any{"action": "remove_access_tags", "id": "c1", "ids": []string{"at1"}, "reason": "r"})
+	if q := query(t, f.seen[0].Query); q.Get("id") != "c1" || q.Get("access_tag_id") != "at1" {
+		t.Errorf("remove_access_tags query = %s", f.seen[0].Query)
+	}
+	f.reset()
 	if _, isErr, _ := call("falcon_case", map[string]any{"action": "add_alert_evidence", "id": "c1", "filter": "x", "reason": "r"}); !isErr || len(f.requests()) != 0 {
 		t.Errorf("filter on an ids-only write: %v, sent %+v", isErr, f.requests())
 	}
@@ -373,7 +382,15 @@ func TestCapabilityMap(t *testing.T) {
 		"falcon_alert update": "triage", "falcon_case create": "triage", "falcon_case update": "triage",
 		"falcon_case add_alert_evidence": "triage", "falcon_case add_event_evidence": "triage",
 		"falcon_case add_tags": "triage", "falcon_case remove_tags": "triage",
-		"falcon_host add_tags": "host-tags", "falcon_host remove_tags": "host-tags",
+		"falcon_case add_user_evidence": "triage", "falcon_case add_custom_evidence": "triage",
+		"falcon_case add_access_tags": "triage", "falcon_case remove_access_tags": "triage",
+		"falcon_host create_containment_allowlist_rule": "containment", "falcon_host update_containment_allowlist_rule": "containment",
+		"falcon_host delete_containment_allowlist_rule": "containment",
+		"falcon_patch create_deployment":                "fleet-config", "falcon_patch update_deployment": "fleet-config",
+		"falcon_patch delete_deployments": "fleet-config", "falcon_patch cancel_executions": "fleet-config",
+		"falcon_report create_ngsiem_report": "workflows", "falcon_report update_ngsiem_report": "workflows",
+		"falcon_report delete_ngsiem_reports": "workflows",
+		"falcon_host add_tags":                "host-tags", "falcon_host remove_tags": "host-tags",
 		"falcon_host contain": "containment", "falcon_host lift_containment": "containment",
 
 		"falcon_ioc create": "detection-add", "falcon_ioc update": "detection-add",
@@ -439,7 +456,7 @@ func TestCapabilityMap(t *testing.T) {
 // Never exposed, whatever the flags: no tool reaches these routes.
 func TestNeverExposed(t *testing.T) {
 	never := []string{"devices-actions-delete", "admin-command", "/real-time-response/entities/scripts", "/real-time-response/entities/put-files",
-		"increment-uninstall-token", "/user-management/", "/installation-tokens/", "/api-clients/"}
+		"increment-uninstall-token", "/installation-tokens/", "/api-clients/"}
 	cfg := &config.Config{Allow: map[string]bool{}, MaxBulk: 1000}
 	for _, c := range config.Capabilities {
 		cfg.Allow[c] = true
@@ -453,6 +470,10 @@ func TestNeverExposed(t *testing.T) {
 					if strings.Contains(op.Path, n) {
 						t.Errorf("%s %s reaches %s", tl.Name, a.Name, op.Path)
 					}
+				}
+				// User management is reachable for reads (permissions) only.
+				if op.Write && strings.Contains(op.Path, "/user-management/") {
+					t.Errorf("%s %s writes %s", tl.Name, a.Name, op.Path)
 				}
 			}
 		}
@@ -528,7 +549,7 @@ func TestDetectionFleetWorkflowWrites(t *testing.T) {
 		"GET /ioarules/entities/rule-groups/v1": {200, group},
 		"GET /iocs/queries/indicators/v1":       {200, `{"meta":{"pagination":{"total":2}},"resources":["i1","i2"]}`},
 	}}
-	call, _ := writeSession(t, []string{"detection-add", "detection-remove", "fleet-config", "destructive", "workflows"}, 0, f)
+	call, _ := writeSession(t, []string{"detection-add", "detection-remove", "fleet-config", "destructive", "workflows", "containment"}, 0, f)
 	type c struct {
 		tool         string
 		args         map[string]any
@@ -614,6 +635,16 @@ func TestDetectionFleetWorkflowWrites(t *testing.T) {
 			"POST", "/workflows/entities/execute/v1", "definition_id=d1", `{"x":1}`},
 		{"falcon_report", map[string]any{"action": "launch", "id": "rp1"},
 			"POST", "/reports/entities/scheduled-reports/execution/v1", "", `[{"id":"rp1"}]`},
+		{"falcon_report", map[string]any{"action": "update_ngsiem_report", "id": "sr1", "body": map[string]any{"enabled": false}},
+			"PATCH", "/ngsiem-content/entities/scheduled-reports/v1", "", `{"enabled":false,"id":"sr1"}`},
+		{"falcon_report", map[string]any{"action": "delete_ngsiem_reports", "ids": []string{"sr1"}, "params": map[string]any{"search_domain": "all"}},
+			"DELETE", "/ngsiem-content/entities/scheduled-reports/v1", "ids=sr1&search_domain=all", ""},
+		{"falcon_host", map[string]any{"action": "create_containment_allowlist_rule", "body": map[string]any{"type": "ip_dns", "rule": "10.0.0.53", "label": "DNS"}},
+			"POST", "/customers/entities/containment-allowlist-rules/v1", "", `{"rules":[{"context":"containment","label":"DNS","rule":"10.0.0.53","type":"ip_dns"}]}`},
+		{"falcon_host", map[string]any{"action": "update_containment_allowlist_rule", "id": "r1", "body": map[string]any{"label": "L"}},
+			"PATCH", "/customers/entities/containment-allowlist-rules/v1", "", `{"rules":[{"context":"containment","id":"r1","label":"L"}]}`},
+		{"falcon_patch", map[string]any{"action": "cancel_executions", "ids": []string{"x1"}},
+			"DELETE", "/patch-mgmt/entities/deployment-executions/v1", "ids=x1", ""},
 		{"falcon_policy", map[string]any{"action": "update", "policy_type": "device_control", "id": "p1", "body": map[string]any{"usb_settings": map[string]any{"enforcement_mode": "MONITOR_ENFORCE"}}},
 			"PATCH", "", "", `{"policies":[{"id":"p1","usb_settings":{"enforcement_mode":"MONITOR_ENFORCE"}}]}`},
 		{"falcon_policy", map[string]any{"action": "update_classes", "policy_type": "device_control", "id": "p1", "body": map[string]any{"usb_classes": map[string]any{"classes": []any{map[string]any{"class": "MASS_STORAGE", "action": "BLOCK_ALL"}}}}},

@@ -22,3 +22,7 @@ What we give up: gofalcon tracks CrowdStrike's API automatically, and it already
 When we add operations, we rerun the generator.
 
 See [Pick the Falcon client library](https://github.com/lcleveland/falcon-mcp/issues/8) and the [gofalcon vs hand-rolled research](https://github.com/lcleveland/falcon-mcp/blob/main/docs/research/gofalcon-vs-hand-rolled.md).
+
+## Addendum (2026-11)
+
+gofalcon v0.25.0 redacts the client secret in debug output ([#775](https://github.com/CrowdStrike/gofalcon/pull/775)) and drops credentials when a redirect crosses hosts ([#766](https://github.com/CrowdStrike/gofalcon/pull/766)), so the credential-leak reason is weaker than it was. The other reasons stand, and the decision does not change.

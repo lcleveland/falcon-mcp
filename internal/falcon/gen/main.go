@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	falconpyRev = "06a5df86bc68e492db339dccacdff4a9b9ad61ec" // 2026-09-24
+	falconpyRev = "4cf8fb3424351c49cab9024c96fe24343cc8c0a4" // v1.6.7
 	upstreamRev = "608986fa620e4d24f461992f021c0c941d3fbcbe" // falcon-mcp v0.20.0
 )
 
@@ -65,13 +65,47 @@ var extra = map[string]string{
 	"get_accounts":                          "Assets:read",
 	"queryCombinedSensorUpdateBuilds":       "Sensor Update Policies:read",
 	"queryCombinedSensorUpdateKernels":      "Sensor Update Policies:read",
-	"GetCombinedSensorInstallersByQueryV2":  "Sensor Download:read",
+	"GetCombinedSensorInstallersByQueryV3":  "Sensor Download:read",
 	"revealUninstallToken":                  "Sensor Update Policies:write",
 	"patchDeviceControlPoliciesClassesV1":   "Device Control Policies:write",
 	"get_policy_rules":                      "Identity Protection Policy Rules:read",
 	"get_policy_rules_query":                "Identity Protection Policy Rules:read",
 	"post_policy_rules":                     "Identity Protection Policy Rules:write",
 	"delete_policy_rules":                   "Identity Protection Policy Rules:write",
+	"entities_alert_evidence_post_v2":       "Cases:write",
+	"entities_user_evidence_post_v1":        "Cases:write",
+	"entities_custom_evidence_post_v1":      "Cases:write",
+	"entities_case_access_tags_post_v1":     "Cases:write",
+	"entities_case_access_tags_delete_v1":   "Cases:write",
+	"queries_access_tags_get_v1":            "Case Templates:read",
+	"entities_access_tags_get_v1":           "Case Templates:read",
+	// Scope names for these follow the console's names for the scope IDs
+	// network-containment-allowlist, it-automation-patch-management,
+	// usermgmt and ngsiem-scheduled-reports.
+	"QueryContainmentAllowlistRules":    "Network Containment Allowlist:read",
+	"GetContainmentAllowlistRules":      "Network Containment Allowlist:read",
+	"CreateContainmentAllowlistRules":   "Network Containment Allowlist:write",
+	"UpdateContainmentAllowlistRules":   "Network Containment Allowlist:write",
+	"DeleteContainmentAllowlistRules":   "Network Containment Allowlist:write",
+	"CombinedOSAssessments":             "IT Automation - Patch Management:read",
+	"CombinedOSAssessmentScan":          "IT Automation - Patch Management:read",
+	"GetDeploymentConfigsByQueryV1":     "IT Automation - Patch Management:read",
+	"GetDeploymentExecutionsByQueryV1":  "IT Automation - Patch Management:read",
+	"GetHostDeploymentsByQueryV1":       "IT Automation - Patch Management:read",
+	"GetHostDeploymentPatchesByQueryV1": "IT Automation - Patch Management:read",
+	"CreateDeploymentConfig":            "IT Automation - Patch Management:write",
+	"UpdateDeploymentConfig":            "IT Automation - Patch Management:write",
+	"DeleteDeploymentConfigs":           "IT Automation - Patch Management:write",
+	"CancelDeploymentExecutionsV1":      "IT Automation - Patch Management:write",
+	"queriesPermissionsV1":              "User Management:read",
+	"entitiesPermissionsGETV1":          "User Management:read",
+	"entitiesRolePermissionsV1":         "User Management:read",
+	"entitiesPermissionGroupsGETV1":     "User Management:read",
+	"ListScheduledReports":              "NGSIEM Scheduled Reports:read",
+	"GetScheduledReport":                "NGSIEM Scheduled Reports:read",
+	"CreateScheduledReport":             "NGSIEM Scheduled Reports:write",
+	"UpdateScheduledReport":             "NGSIEM Scheduled Reports:write",
+	"DeleteScheduledReport":             "NGSIEM Scheduled Reports:write",
 	// Probe routes for read scopes upstream reaches only through POSTs,
 	// required filters or write scopes.
 	"query_hosts":          "Assets:read",
@@ -95,6 +129,7 @@ var reads = []string{
 	"AggregateNotificationsV1", "AggregateNotificationsExposedDataRecordsV1", "PreviewRuleV1",
 	"StartSearchV1", "StopSearchV1", "post_graphql",
 	"QueryDeviceLoginHistoryV2", "QueryGetNetworkAddressHistoryV1",
+	"entitiesPermissionsGETV1", "entitiesPermissionGroupsGETV1",
 }
 
 var (

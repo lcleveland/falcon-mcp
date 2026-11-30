@@ -1,5 +1,7 @@
 package tools
 
+var permissionBrief = []string{"id", "display_name", "description", "permission_group_id", "type"}
+
 var idpRuleBrief = []string{"_id", "name", "enabled", "simulationMode", "ruleAction.action", "templateId"}
 
 const idpMutationHelp = "; params mutation (the name), body its input object, e.g. {entityQuery: {samAccountNames: [\"jdoe\"], domains: [\"CORP.TLD\"]}}. " +
@@ -26,5 +28,15 @@ var identityTools = []Tool{
 				Kind: Write, Capability: "fleet-config", Op: "post_policy_rules", Inputs: []string{"body"}, Brief: idpRuleBrief, Send: idpRuleCreate},
 			{Name: "delete_rules", Help: "delete Identity policy rules by id (ids).",
 				Kind: Write, Capability: "fleet-config", Op: "delete_policy_rules", Target: TargetIDs, MaxIDs: maxQueryIDs, Send: deleteIDs(false)},
+		}},
+	{Name: "falcon_permission", Group: "identity", Title: "Console permissions",
+		Description: "The Falcon console's permissions, the roles that grant them and their permission groups. Read-only: user and role administration is not available.",
+		Actions: []Action{
+			{Name: "search_permissions", Help: "every console permission.", Kind: Search, NoFilter: true,
+				Op: "queriesPermissionsV1", Hydrate: "entitiesPermissionsGETV1", IDs: "body:ids", Brief: permissionBrief},
+			{Name: "get_permissions", Help: "permissions by id (ids).", Kind: Get, Op: "entitiesPermissionsGETV1", IDs: "body:ids"},
+			{Name: "search_role_permissions", Help: "the permissions role id grants.", Kind: Search, NoFilter: true,
+				Op: "entitiesRolePermissionsV1", Param: "id", Hydrate: "entitiesPermissionsGETV1", IDs: "body:ids", Brief: permissionBrief},
+			{Name: "get_permission_groups", Help: "permission groups by id (ids: the permission_group_id of permissions).", Kind: Get, Op: "entitiesPermissionGroupsGETV1", IDs: "body:ids"},
 		}},
 }

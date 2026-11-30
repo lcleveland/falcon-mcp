@@ -43,6 +43,9 @@ var respondTools = []Tool{
 			{Name: "get", Help: "full cases by id (ids).", Kind: Get, Op: "entities_cases_post_v2", IDs: "body:ids"},
 			{Name: "list_templates", Help: "case templates matching filter.", Kind: Search,
 				Op: "queries_templates_get_v1", Hydrate: "entities_templates_get_v1", Brief: []string{"id", "name", "description", "status"}},
+			{Name: "list_access_tags", Help: "ids of case access tags matching filter; get_access_tags has their names.", Kind: Search,
+				Op: "queries_access_tags_get_v1", Paging: After},
+			{Name: "get_access_tags", Help: "case access tags by id (ids).", Kind: Get, Op: "entities_access_tags_get_v1"},
 			{Name: "aggregate_slas", Help: "SLA buckets; body is a list of aggregation requests.", Kind: Aggregate, Op: "aggregates_slas_post_v1",
 				Guide: "falcon://cases/aggregates/fql-guide"},
 			{Name: "aggregate_templates", Help: "template buckets; body is a list of aggregation requests.", Kind: Aggregate, Op: "aggregates_templates_post_v1",
@@ -57,10 +60,18 @@ var respondTools = []Tool{
 				Kind: Write, Capability: "triage", Op: "entities_cases_put_v2", Inputs: []string{"body"}, Send: caseCreate},
 			{Name: "update", Help: "update case id; body is the fields to set {name, description, severity, status, assigned_to_user_uuid, remove_user_assignment, custom_fields, template}.",
 				Kind: Write, Capability: "triage", Op: "entities_cases_patch_v2", Inputs: []string{"id", "body"}, Send: caseUpdate},
-			{Name: "add_alert_evidence", Help: "attach alerts by composite id (ids) to case id.",
-				Kind: Write, Capability: "triage", Op: "entities_alert_evidence_post_v1", Target: TargetIDs, Inputs: []string{"id"}, Send: caseEvidence("alerts")},
+			{Name: "add_alert_evidence", Help: "attach alerts by composite id (ids) to case id; returns the evidence created.",
+				Kind: Write, Capability: "triage", Op: "entities_alert_evidence_post_v2", Target: TargetIDs, Inputs: []string{"id"}, Send: caseEvidence("alerts")},
 			{Name: "add_event_evidence", Help: "attach events by id (ids) to case id.",
 				Kind: Write, Capability: "triage", Op: "entities_event_evidence_post_v1", Target: TargetIDs, Inputs: []string{"id"}, Send: caseEvidence("events")},
+			{Name: "add_user_evidence", Help: "attach users by id (ids) to case id.",
+				Kind: Write, Capability: "triage", Op: "entities_user_evidence_post_v1", Target: TargetIDs, Inputs: []string{"id"}, Send: caseEvidence("users")},
+			{Name: "add_custom_evidence", Help: "attach custom evidence to case id; body is a list [{name, type}].",
+				Kind: Write, Capability: "triage", Op: "entities_custom_evidence_post_v1", Inputs: []string{"id", "body"}, Send: caseCustomEvidence},
+			{Name: "add_access_tags", Help: "add access tags by id (ids; see list_access_tags) to case id; they limit who can see the case.",
+				Kind: Write, Capability: "triage", Op: "entities_case_access_tags_post_v1", Target: TargetIDs, Inputs: []string{"id"}, Send: caseAccessTags(true)},
+			{Name: "remove_access_tags", Help: "remove access tags by id (ids) from case id.",
+				Kind: Write, Capability: "triage", Op: "entities_case_access_tags_delete_v1", Target: TargetIDs, MaxIDs: maxQueryIDs, Inputs: []string{"id"}, Send: caseAccessTags(false)},
 			{Name: "add_tags", Help: "add tags to case id.",
 				Kind: Write, Capability: "triage", Op: "entities_case_tags_post_v1", Inputs: []string{"id", "tags"}, Send: caseTags(true)},
 			{Name: "remove_tags", Help: "remove tags from case id.",
@@ -187,6 +198,29 @@ func caseTags(add bool) sender {
 			return falcon.Params{Body: map[string]any{"id": w.ID, "tags": w.Tags}}, nil
 		}
 		return falcon.Params{Query: url.Values{"id": {w.ID}, "tag": w.Tags}}, nil
+	}
+}
+
+func caseCustomEvidence(w WriteCall) (falcon.Params, error) {
+	ev, ok := w.Body.([]any)
+	switch {
+	case w.ID == "":
+		return falcon.Params{}, errNeedsCase
+	case !ok || len(ev) == 0:
+		return falcon.Params{}, errors.New("this action needs body, a list of evidence [{name, type}]")
+	}
+	return falcon.Params{Body: map[string]any{"case_id": w.ID, "evidence": ev}}, nil
+}
+
+func caseAccessTags(add bool) sender {
+	return func(w WriteCall) (falcon.Params, error) {
+		switch {
+		case w.ID == "":
+			return falcon.Params{}, errNeedsCase
+		case add:
+			return falcon.Params{Body: map[string]any{"id": w.ID, "access_tag_ids": w.Targets}}, nil
+		}
+		return falcon.Params{Query: url.Values{"id": {w.ID}, "access_tag_id": w.Targets}}, nil
 	}
 }
 

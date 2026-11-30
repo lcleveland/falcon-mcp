@@ -10,12 +10,12 @@ The server is read-only by default. Writes are turned on per **capability** (tri
 |---|---|
 | core (always on) | `falcon_status` (auth, cloud, rate-limit headroom, the startup probe, `action=guide`, and background write jobs), `falcon_api` (any Falcon operation, capability-gated) |
 | respond | `falcon_alert`, `falcon_case`, `falcon_rtr` (Real Time Response), `falcon_quarantine` |
-| hosts | `falcon_host`, `falcon_host_group`, `falcon_discover` (applications, managed and unmanaged assets, logins, accounts), `falcon_zta` (Zero Trust Assessment), `falcon_sensor` (builds, kernels, installers), `falcon_sensor_usage` |
+| hosts | `falcon_host`, `falcon_host_group`, `falcon_discover` (applications, managed and unmanaged assets, logins, accounts), `falcon_zta` (Zero Trust Assessment), `falcon_patch` (Falcon for IT patch management), `falcon_sensor` (builds, kernels, installers), `falcon_sensor_usage` |
 | prevent | `falcon_policy` (by `policy_type`: prevention, sensor_update, firewall, device_control, response, content_update), `falcon_exclusion` (by `exclusion_type`: ioa, ml, sensor_visibility, certificate), `falcon_firewall`, `falcon_custom_ioa`, `falcon_ioc` |
 | intel | `falcon_intel` (actors, indicators, reports, MITRE reports), `falcon_recon` (Falcon Intelligence Recon) |
 | siem | `falcon_ngsiem` (CQL search), `falcon_correlation_rule`, `falcon_workflow` (Fusion SOAR), `falcon_report` (scheduled reports and searches) |
 | exposure | `falcon_vulnerability` (Spotlight and serverless), `falcon_cloud` (Cloud Security), `falcon_shield` (SaaS Security), `falcon_data_protection` |
-| identity | `falcon_identity` (Identity Protection GraphQL and policy rules) |
+| identity | `falcon_identity` (Identity Protection GraphQL and policy rules), `falcon_permission` (console permissions, read-only) |
 | ai | `falcon_guardian` (AIDR: AI agents seen on hosts), `falcon_agentworks` (Charlotte AI AgentWorks) |
 
 Every tool takes an `action`; each tool's description lists its actions and what they take. A write action exists only while its capability is on:
@@ -25,13 +25,14 @@ Every tool takes an `action`; each tool's description lists its actions and what
 | `falcon_status` | check (the default), guide, job_status, job_cancel | |
 | `falcon_api` | any GET, by `op` or `method` and `path` | see below |
 | `falcon_alert` | search, get, aggregate | update (triage) |
-| `falcon_case` | search, get, list_templates, aggregate_slas, aggregate_templates, aggregate_access_tags, aggregate_notification_groups, aggregate_file_details | create, update, add_alert_evidence, add_event_evidence, add_tags, remove_tags (triage) |
+| `falcon_case` | search, get, list_templates, list_access_tags, get_access_tags, aggregate_slas, aggregate_templates, aggregate_access_tags, aggregate_notification_groups, aggregate_file_details | create, update, add_alert_evidence, add_event_evidence, add_user_evidence, add_custom_evidence, add_tags, remove_tags, add_access_tags, remove_access_tags (triage) |
 | `falcon_rtr` | search_sessions, search_audit_sessions, aggregate_sessions, get_session | init_session, pulse_session, delete_session, run_command, check_command_status, list_files, init_batch, pulse_batch, run_batch_command (rtr-read); run_responder_command, check_responder_status (rtr-respond) |
 | `falcon_quarantine` | search, get, preview_actions | release, unrelease (detection-remove); delete (destructive) |
-| `falcon_host` | search, get, search_hidden, get_online_state, get_login_history, get_network_history | add_tags, remove_tags (host-tags); contain, lift_containment (containment); suppress_detections, unsuppress_detections (detection-remove); hide_host, unhide_host (destructive); reveal_uninstall_token (uninstall-token) |
+| `falcon_host` | search, get, search_hidden, get_online_state, get_login_history, get_network_history, search_containment_allowlist, get_containment_allowlist | add_tags, remove_tags (host-tags); contain, lift_containment, create_containment_allowlist_rule, update_containment_allowlist_rule, delete_containment_allowlist_rule (containment); suppress_detections, unsuppress_detections (detection-remove); hide_host, unhide_host (destructive); reveal_uninstall_token (uninstall-token) |
 | `falcon_host_group` | search, search_members | create, update, delete, add_hosts, remove_hosts (fleet-config) |
 | `falcon_discover` | search_applications, search_unmanaged_assets, search_managed_assets, search_logins, search_accounts |  |
 | `falcon_zta` | search, get, get_audit |  |
+| `falcon_patch` | search_assessments, search_assessment_scans, search_deployments, search_executions, search_host_deployments, search_host_deployment_patches | create_deployment, update_deployment, delete_deployments, cancel_executions (fleet-config) |
 | `falcon_sensor` | list_builds, search_kernels, search_installers |  |
 | `falcon_sensor_usage` | search_weekly |  |
 | `falcon_policy` | search, get, search_members | create, update, delete, perform, set_precedence, update_classes for device_control (fleet-config) |
@@ -44,12 +45,13 @@ Every tool takes an `action`; each tool's description lists its actions and what
 | `falcon_ngsiem` | search |  |
 | `falcon_correlation_rule` | search |  |
 | `falcon_workflow` | search_definitions, search_executions, get_execution_results | execute (workflows) |
-| `falcon_report` | search, get, search_executions, get_executions, download_execution | launch (workflows) |
+| `falcon_report` | search, get, search_executions, get_executions, download_execution, search_ngsiem_reports, get_ngsiem_reports | launch, create_ngsiem_report, update_ngsiem_report, delete_ngsiem_reports (workflows) |
 | `falcon_vulnerability` | search, search_serverless |  |
 | `falcon_cloud` | search_cspm_assets, search_kubernetes_containers, count_kubernetes_containers, search_images_vulnerabilities, search_insights, get_asset_insights, list_insight_definitions, search_iom_findings, search_suppression_rules, search_risks, search_groups, get_groups |  |
 | `falcon_shield` | search_checks, get_check_affected_entities, get_posture_metrics, get_check_compliance, search_alerts, get_activity_monitor, search_users, search_devices, search_apps, get_app_users, search_data_shares, get_integrations, get_system_users, get_supported_saas, get_system_logs |  |
 | `falcon_data_protection` | search_classifications, search_policies, search_content_patterns |  |
 | `falcon_identity` | investigate_entity, search_rules, get_rules | triage (triage); tune (detection-remove); create_rule, delete_rules (fleet-config) |
+| `falcon_permission` | search_permissions, get_permissions, search_role_permissions, get_permission_groups |  |
 | `falcon_guardian` | search_, get_ and aggregate_ actions over agents, sessions, tools, skills, OS users, MCP servers, installs, models, executions, tool and skill usage, prompts and detections, plus get_session_activity, get_process_tree, get_network_events, get_file_events, get_classified_file_access |  |
 | `falcon_agentworks` | search_agents, get_agents, search_agent_versions, get_agent_versions, search_spans, get_spans, get_invocation |  |
 
@@ -68,17 +70,17 @@ All are off by default. A disabled capability's actions are removed from the too
 
 | Flag | Unlocks |
 |---|---|
-| `--allow-triage` | `falcon_alert` update (status, assignee, comments, tags); `falcon_case` create, update, add evidence, add/remove tags; `falcon_identity` triage (incident comments and state, watchlist, marks) |
+| `--allow-triage` | `falcon_alert` update (status, assignee, comments, tags); `falcon_case` create, update, add evidence (alerts, events, users, custom), add/remove tags and access tags; `falcon_identity` triage (incident comments and state, watchlist, marks) |
 | `--allow-host-tags` | `falcon_host` add_tags, remove_tags |
-| `--allow-containment` | `falcon_host` contain, lift_containment |
+| `--allow-containment` | `falcon_host` contain, lift_containment, and containment allowlist rule create, update, delete |
 | `--allow-detection-add` | custom IOA rule and rule-group create and enable; IOC create and update; through `falcon_api`, correlation-rule create and Cloud Security suppression-rule delete |
 | `--allow-detection-remove` | exclusions of every type (create, update, delete); custom IOA disable and delete; allow-listing and deleting IOCs; quarantine release/unrelease; `falcon_host` suppress_detections, unsuppress_detections; through `falcon_api`, correlation-rule update/delete, suppression-rule create and SaaS Security check dismissal; `falcon_identity` tune (entity classification, authorizers, associations, linked accounts, traffic-inspection exclusions) |
-| `--allow-fleet-config` | policies of every type (create, update, delete, perform, set_precedence); host groups (create, update, delete, add/remove hosts); firewall rule groups; `falcon_identity` create_rule, delete_rules |
+| `--allow-fleet-config` | policies of every type (create, update, delete, perform, set_precedence); host groups (create, update, delete, add/remove hosts); firewall rule groups; `falcon_patch` deployments (create, update, delete, cancel runs); `falcon_identity` create_rule, delete_rules |
 | `--allow-rtr-read` | `falcon_rtr` sessions, batch sessions, listing session files, and read-only commands on live hosts: `cat`, `cd`, `env`, `eventlog list`/`view`, `filehash`, `getsid`, `ipconfig`, `ls`, `mount`, `netstat`, `ps`, `pwd`, `reg query`, `users` (Mac and Linux) |
 | `--allow-rtr-respond` | `falcon_rtr` run_responder_command on one host: `cp`, `get`, `kill`, `memdump`, `mkdir`, `mv`, `put`, `reg` delete/load/set/unload, `rm`, `umount`, `xmemdump`, `zip` |
 | `--allow-destructive` | `falcon_host` hide_host, unhide_host; `falcon_quarantine` delete |
 | `--allow-uninstall-token` | `falcon_host` reveal_uninstall_token: one host's uninstall (maintenance) token, confirmed by hostname, with the reason as Falcon's audit message. The bulk maintenance token is never revealed |
-| `--allow-workflows` | `falcon_workflow` execute, import, update, enable, disable, delete; `falcon_report` launch; through `falcon_api`, invoking an AgentWorks agent |
+| `--allow-workflows` | `falcon_workflow` execute, import, update, enable, disable, delete; `falcon_report` launch and NGSIEM scheduled report create, update, delete; through `falcon_api`, invoking an AgentWorks agent |
 
 **Write safety:**
 - Every write requires `reason`. It goes to the audit log (with the tool, action, capability, target ids and Falcon's trace ID) before the call is sent and again with the outcome. Where Falcon has a comment or note field, the reason goes there too: alert comments, the note on containment and detection suppression, and the comment on quarantine, custom IOA, IOC, exclusion and firewall rule-group writes. Elsewhere (RTR, cases, workflow and report runs) it is audit-logged only.
@@ -220,14 +222,14 @@ Every scope, in the console's order; leave the "not used" ones unticked. **Read*
 | MalQuery | not used | |
 | Message Center | not used | |
 | Machine Learning Exclusions | prevent | detection-remove |
-| Network Containment Allowlist | not used | |
+| Network Containment Allowlist | hosts | containment |
 | NGSIEM Dashboards | not used | |
 | NGSIEM Data Connections API | not used | |
 | NGSIEM Lookup Files | not used | |
 | NGSIEM Parsers | not used | |
 | NGSIEM Persisted Aggregations | not used | |
 | NGSIEM Saved Queries | not used | |
-| NGSIEM Scheduled Reports | not used | |
+| NGSIEM Scheduled Reports | siem | workflows |
 | On-demand scans (ODS) | not used | |
 | Prevention policies | prevent | fleet-config |
 | Quarantined Files | respond | detection-remove, destructive |
@@ -250,7 +252,7 @@ Every scope, in the console's order; leave the "not used" ones unticked. **Read*
 | Third-Party IOC Feeds API | not used | |
 | Third-Party IOCs API | not used | |
 | Threatgraph | not used | |
-| User management | not used | |
+| User management | identity (permissions only) | |
 | Workflow | siem | workflows |
 | XDR 3rd Party Response | not used | |
 | Zero Trust Assessment | hosts | |
@@ -260,6 +262,7 @@ Scopes the server uses that are not in that list; find them by name:
 | Scope | Read | Write |
 |---|---|---|
 | Firewall Management | prevent | fleet-config |
+| IT Automation - Patch Management | hosts | fleet-config |
 | Monitoring rules (Falcon Intelligence Recon) | intel | |
 | Vulnerabilities | exposure | |
 | Falcon Container Image | exposure | |

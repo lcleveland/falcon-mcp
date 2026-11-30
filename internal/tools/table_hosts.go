@@ -41,6 +41,16 @@ var hostsTools = []Tool{
 				Kind: Write, Capability: "containment", Op: "PerformActionV2", Target: TargetHost, Send: hostAction("contain")},
 			{Name: "lift_containment", Help: "lift network containment from one host by device id (id), with confirm=<its hostname>. The reason is sent as the action's note.",
 				Kind: Write, Capability: "containment", Op: "PerformActionV2", Target: TargetHost, Send: hostAction("lift_containment")},
+			{Name: "search_containment_allowlist", Help: "the network containment allowlist: IP ranges (ip_range), DNS servers (ip_dns) and domains (fqdn) contained hosts can still reach.", Kind: Search,
+				Op: "QueryContainmentAllowlistRules", Hydrate: "GetContainmentAllowlistRules", NoFilter: true, Filter: "context:'containment'",
+				Brief: []string{"id", "type", "rule", "label", "options.allow_subdomain", "created_by", "created_on"}},
+			{Name: "get_containment_allowlist", Help: "containment allowlist rules by id (ids).", Kind: Get, Op: "GetContainmentAllowlistRules"},
+			{Name: "create_containment_allowlist_rule", Help: "add a rule to the network containment allowlist, which applies to every contained host; body {type (ip_range|ip_dns|fqdn), rule (CIDR, IP or domain), label, options: {allow_subdomain}}. fqdn rules need an ip_dns rule to exist first.",
+				Kind: Write, Capability: "containment", Op: "CreateContainmentAllowlistRules", Inputs: []string{"body"}, Send: allowlistRule(false)},
+			{Name: "update_containment_allowlist_rule", Help: "update containment allowlist rule id; body {label} (only the label can change: delete and re-create to change the rule).",
+				Kind: Write, Capability: "containment", Op: "UpdateContainmentAllowlistRules", Inputs: []string{"id", "body"}, Send: allowlistRule(true)},
+			{Name: "delete_containment_allowlist_rule", Help: "delete containment allowlist rule by id (ids, one at a time); contained hosts lose access to it at once.",
+				Kind: Write, Capability: "containment", Op: "DeleteContainmentAllowlistRules", Target: TargetIDs, MaxIDs: 1, Send: deleteIDs(false)},
 			{Name: "suppress_detections", Help: "stop reporting detections from one host by device id (id), with confirm=<its hostname>. The reason is sent as the action's note.",
 				Kind: Write, Capability: "detection-remove", Op: "PerformActionV2", Target: TargetHost, Send: hostAction("detection_suppress")},
 			{Name: "unsuppress_detections", Help: "resume reporting detections from one host by device id (id), with confirm=<its hostname>.",
@@ -102,6 +112,37 @@ var hostsTools = []Tool{
 			{Name: "get_audit", Help: "the tenant-wide score summary: per platform, its score, host count and gaps (signals met by fewer than all hosts, with the share that meet them); params detail (true for every signal).",
 				Kind: Custom, Op: "getAuditV1", Run: ztaAudit, Params: []string{"detail"}},
 		}},
+	{Name: "falcon_patch", Group: "hosts", Title: "Patch management",
+		Description: "Falcon for IT patch management: OS patch assessments of hosts, patch deployments, their runs and each host's result.",
+		Actions: []Action{
+			{Name: "search_assessments", Help: "missing and installed OS patches per host, matching filter; params facets (vulnerability_counts, the default, or vulnerabilities).", Kind: Search,
+				Op: "CombinedOSAssessments", Paging: After, Params: []string{"facets"},
+				Brief: []string{"id", "host.name", "host.aid", "patch.name", "patch.severity", "installation_status", "install_date", "last_scanned"}},
+			{Name: "search_assessment_scans", Help: "OS assessment scans of hosts matching filter.", Kind: Search,
+				Op: "CombinedOSAssessmentScan", Paging: After,
+				Brief: []string{"id", "hostname", "host_id", "platform", "scan_status", "started_at", "completed_at", "error_message"}},
+			{Name: "search_deployments", Help: "patch deployment configurations matching filter.", Kind: Search,
+				Op:    "GetDeploymentConfigsByQueryV1",
+				Brief: []string{"id", "name", "platform", "disabled", "recurring", "target_hosts", "target_patches", "last_run", "next_run", "run_count"}},
+			{Name: "search_executions", Help: "deployment runs matching filter, e.g. deployment_config.id:'<id>' or status:'<status>'.", Kind: Search,
+				Op:    "GetDeploymentExecutionsByQueryV1",
+				Brief: []string{"id", "deployment_config.id", "deployment_config.name", "status", "hosts_targeted", "patches_targeted", "initiated_at", "completed_at"}},
+			{Name: "search_host_deployments", Help: "each host's result in deployment runs, matching filter, e.g. deployment_execution_id:'<id>'.", Kind: Search,
+				Op:    "GetHostDeploymentsByQueryV1",
+				Brief: []string{"id", "aid", "hostname", "deployment_execution_id", "status", "stage", "installed_patches", "total_patches", "completed_at"}},
+			{Name: "search_host_deployment_patches", Help: "the patches of one host deployment; filter must include host_deployment_id:'<id>', optionally status:'installed' or 'not-installed'.", Kind: Search,
+				Op:    "GetHostDeploymentPatchesByQueryV1",
+				Brief: []string{"id", "host_deployment_id", "name", "version", "severity", "status", "error_msg"}},
+			{Name: "create_deployment", Help: "create a patch deployment configuration; body {name, platform, target_hosts (FQL), target_patches (FQL), schedule, reboot_options, recurring, run_now_no_schedule, disabled, ...}. " +
+				"An enabled deployment installs patches (and may reboot hosts) on its schedule, or at once with run_now_no_schedule.",
+				Kind: Write, Capability: "fleet-config", Op: "CreateDeploymentConfig", Inputs: []string{"body"}, Send: entity("", false, false)},
+			{Name: "update_deployment", Help: "update patch deployment configuration id; body is the fields to set, as for create_deployment.",
+				Kind: Write, Capability: "fleet-config", Op: "UpdateDeploymentConfig", Inputs: []string{"id", "body"}, Send: entity("", true, false)},
+			{Name: "delete_deployments", Help: "delete patch deployment configurations by id (ids).",
+				Kind: Write, Capability: "fleet-config", Op: "DeleteDeploymentConfigs", Target: TargetIDs, MaxIDs: maxQueryIDs, Send: deleteIDs(false)},
+			{Name: "cancel_executions", Help: "cancel deployment runs by id (ids); patches already installed stay.",
+				Kind: Write, Capability: "fleet-config", Op: "CancelDeploymentExecutionsV1", Target: TargetIDs, MaxIDs: maxQueryIDs, Send: deleteIDs(false)},
+		}},
 	{Name: "falcon_sensor", Group: "hosts", Title: "Sensor builds and installers",
 		Description: "Falcon sensor versions: builds sensor update policies can pin, Linux kernel support, and the installers to download.",
 		Actions: []Action{
@@ -111,7 +152,7 @@ var hostsTools = []Tool{
 				Op: "queryCombinedSensorUpdateKernels", MaxLimit: 500,
 				Brief: []string{"vendor", "distro", "distro_version", "release", "architecture", "base_package_supported_sensor_versions"}},
 			{Name: "search_installers", Help: "sensor installers matching filter, e.g. platform:'windows'+version:>'7.20'; sort release_date|desc. Returns name, version, sha256 and release date; download them from the console.", Kind: Search,
-				Op: "GetCombinedSensorInstallersByQueryV2", MaxLimit: 500,
+				Op: "GetCombinedSensorInstallersByQueryV3", MaxLimit: 500,
 				Brief: []string{"name", "platform", "os", "version", "release_date", "file_type", "sha256"}},
 		}},
 	{Name: "falcon_sensor_usage", Group: "hosts", Title: "Sensor usage",
@@ -248,4 +289,17 @@ func plainID(id string) bool {
 	return id != "" && strings.IndexFunc(id, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
 	}) < 0
+}
+
+// allowlistRule sends the body as one containment allowlist rule, in the
+// only context the API accepts.
+func allowlistRule(withID bool) sender {
+	send := entity("rules", withID, false)
+	return func(w WriteCall) (falcon.Params, error) {
+		p, err := send(w)
+		if err == nil {
+			p.Body.(map[string]any)["rules"].([]any)[0].(map[string]any)["context"] = "containment"
+		}
+		return p, err
+	}
 }

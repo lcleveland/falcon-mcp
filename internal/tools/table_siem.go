@@ -62,7 +62,7 @@ var siemTools = []Tool{
 				Kind: Write, Capability: "workflows", Op: "WorkflowDefinitionsDelete", Target: TargetIDs, MaxIDs: maxQueryIDs, Send: deleteIDs(false)},
 		}},
 	{Name: "falcon_report", Group: "siem", Title: "Scheduled reports",
-		Description: "Scheduled reports and scheduled searches, and their executions. Launching a report is a separate, opt-in capability.",
+		Description: "Scheduled reports and scheduled searches, and their executions; and Next-Gen SIEM scheduled (dashboard) reports. Launching or changing a report is a separate, opt-in capability.",
 		Actions: []Action{
 			{Name: "search", Help: "scheduled reports and searches matching filter, e.g. type:'event_search' or status:'ACTIVE'; sort e.g. last_execution_on|desc; params q (free text).", Kind: Search,
 				Op: "scheduled_reports_query", Hydrate: "scheduled_reports_get", Params: []string{"q"}, Brief: scheduledReportBrief, Guide: "falcon://scheduled-reports/search/fql-guide"},
@@ -74,6 +74,17 @@ var siemTools = []Tool{
 				Op: "report_executions_download_get", IDs: "one:ids"},
 			{Name: "launch", Help: "run scheduled report id now; the reason is audit-logged only.",
 				Kind: Write, Capability: "workflows", Op: "scheduled_reports_launch", Inputs: []string{"id"}, Send: reportLaunch},
+
+			{Name: "search_ngsiem_reports", Help: "Next-Gen SIEM scheduled reports (dashboard reports emailed on a schedule); filter matches names only, e.g. name:~'weekly'; params view_name.", Kind: Search,
+				Op: "ListScheduledReports", Params: []string{"view_name"}, Brief: []string{"id", "name", "enabled", "status", "dashboard_id", "schedule", "recipients"}},
+			{Name: "get_ngsiem_reports", Help: "full Next-Gen SIEM scheduled reports by id (ids); params search_domain (the view or repo).", Kind: Get,
+				Op: "GetScheduledReport", Params: []string{"search_domain"}},
+			{Name: "create_ngsiem_report", Help: "create a Next-Gen SIEM scheduled report; body {name, dashboard_id, view_name, schedule: {cron_expression, time_zone, start_date, end_date}, recipients, time_interval_from, enabled, description, labels, layout, parameters}. It emails dashboard data to the recipients.",
+				Kind: Write, Capability: "workflows", Op: "CreateScheduledReport", Inputs: []string{"body"}, Send: entity("", false, false)},
+			{Name: "update_ngsiem_report", Help: "update Next-Gen SIEM scheduled report id; body is the fields to set, as for create_ngsiem_report.",
+				Kind: Write, Capability: "workflows", Op: "UpdateScheduledReport", Inputs: []string{"id", "body"}, Send: entity("", true, false)},
+			{Name: "delete_ngsiem_reports", Help: "delete Next-Gen SIEM scheduled reports by id (ids); params search_domain (the view or repo).",
+				Kind: Write, Capability: "workflows", Op: "DeleteScheduledReport", Target: TargetIDs, MaxIDs: maxQueryIDs, Params: []string{"search_domain"}, Send: ngsiemReportDelete},
 		}},
 }
 
@@ -115,4 +126,10 @@ func reportLaunch(w WriteCall) (falcon.Params, error) {
 		return falcon.Params{}, errors.New("this action needs id, the scheduled report id")
 	}
 	return falcon.Params{Body: []map[string]string{{"id": w.ID}}}, nil
+}
+
+func ngsiemReportDelete(w WriteCall) (falcon.Params, error) {
+	q := w.Values
+	q["ids"] = w.Targets
+	return falcon.Params{Query: q}, nil
 }
