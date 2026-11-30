@@ -112,6 +112,8 @@ func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 	if res.StructuredContent != nil {
 		b, _ := json.Marshal(res.StructuredContent)
 		json.Unmarshal(b, &out)
+	} else if res.IsError {
+		json.Unmarshal([]byte(text), &out) // errorResult's diagnostics
 	}
 	return out, res.IsError, text
 }

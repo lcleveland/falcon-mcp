@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -121,7 +122,7 @@ func (d Deps) status(ctx context.Context) (*mcp.CallToolResult, any, error) {
 	out.Cloud, out.BaseURL = c.Cloud(), c.BaseURL() // after a pending autodiscovery
 	if err != nil {
 		out.Detail = err.Error()
-		return &mcp.CallToolResult{IsError: true}, out, nil
+		return errorResult(out), out, nil
 	}
 	out.Authenticated = true
 	out.TokenExpires = exp.UTC().Format(time.RFC3339)
@@ -143,5 +144,15 @@ func (d Deps) status(ctx context.Context) (*mcp.CallToolResult, any, error) {
 	if limit, remaining := c.RateLimit(); limit >= 0 {
 		out.RateLimit = &RateLimit{Limit: limit, Remaining: remaining}
 	}
+	if res != nil {
+		res = errorResult(out)
+	}
 	return res, out, nil
+}
+
+// errorResult carries out as the error's text: go-sdk >= 1.9 drops a typed
+// handler's output from IsError results, so the diagnostics would otherwise be lost.
+func errorResult(out any) *mcp.CallToolResult {
+	b, _ := json.Marshal(out)
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}
 }

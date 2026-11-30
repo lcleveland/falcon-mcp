@@ -22,7 +22,7 @@ buildGoModule (finalAttrs: {
     ];
   };
 
-  vendorHash = "sha256-WGfRuHA+SmdFi63t7JnEs9FEci+jeuwnjtQpIdzt1zk=";
+  vendorHash = "sha256-O9bIugfnRcFQzEhtnidscjQkDWPRDvjfmeJCZ7cBKxc=";
 
   subPackages = [ "cmd/falcon-mcp" ];
   env.CGO_ENABLED = 0;
