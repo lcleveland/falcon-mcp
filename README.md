@@ -270,7 +270,7 @@ Scopes the server uses that are not in that list; find them by name:
 |---|---|---|
 | Firewall Management | prevent | fleet-config |
 | IT Automation - Patch Management | hosts | fleet-config |
-| IT Automation - Tasks (the label this server uses; grant the console's IT Automation task, execution and live-query scopes) | hosts | it-automation |
+| IT Automation - Tasks (task reads), IT Automation - Task Executions (executions, results, live query, cancel; Write to run) | hosts | it-automation |
 | Falcon FileVantage | exposure | |
 | Network Scan (the label this server uses; grant the console's network scanning scopes) | exposure | |
 | Monitoring rules (Falcon Intelligence Recon) | intel | |

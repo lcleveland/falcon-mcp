@@ -55,6 +55,7 @@ var probes = map[string]struct{ op, query string }{
 	"Identity Protection Entities:read":                 {"QuerySensorsByFilter", "limit=1"},
 	"Identity Protection Policy Rules:read":             {"get_policy_rules_query", ""},
 	"IT Automation - Tasks:read":                        {"ITAutomationGetTasksByQuery", "limit=1"},
+	"IT Automation - Task Executions:read":              {"ITAutomationGetTaskExecutionsByQuery", "limit=1"},
 	"IT Automation - Patch Management:read":             {"GetDeploymentConfigsByQueryV1", "limit=1"},
 	"Indicators (Falcon Intelligence):read":             {"QueryIntelIndicatorEntities", "limit=1"},
 	"Machine Learning Exclusions:read":                  {"exclusions_search_v2", "limit=1"},
