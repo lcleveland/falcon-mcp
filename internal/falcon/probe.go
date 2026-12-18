@@ -30,6 +30,7 @@ var probes = map[string]struct{ op, query string }{
 	"Actors (Falcon Intelligence):read":                 {"QueryIntelActorEntities", "limit=1"},
 	"Alerts:read":                                       {"GetQueriesAlertsV2", "limit=1"},
 	"Assets:read":                                       {"query_hosts", "limit=1"},
+	"Audit Logs:read":                                   {"PollQueryJobStatus", "id=falcon-mcp-probe"},
 	"Case Templates:read":                               {"queries_templates_get_v1", "limit=1"},
 	"Cases:read":                                        {"queries_cases_get_v1", "limit=1"},
 	"Charlotte AI Agent Definition:read":                {"QueryAgentsV2", "limit=1"},
@@ -42,7 +43,9 @@ var probes = map[string]struct{ op, query string }{
 	"Correlation Rules:read":                            {"combined_rules_get_v2", "limit=1"},
 	"Custom IOA Rules:read":                             {"query_platformsMixin0", "limit=1"},
 	"Data Protection:read":                              {"queries_classification_get_v2", "limit=1"},
+	"Device Content:read":                               {"queries_states_v1", "limit=1"},
 	"Device Control Policies:read":                      {"queryDeviceControlPolicies", "limit=1"},
+	"Falcon FileVantage:read":                           {"highVolumeQueryChanges", "limit=1"},
 	"Falcon Container Image:read":                       {"ReadContainerCombined", "limit=1"},
 	"Firewall Management:read":                          {"query_rules", "limit=1"},
 	"Host Groups:read":                                  {"queryCombinedHostGroups", "limit=1"},
@@ -51,13 +54,16 @@ var probes = map[string]struct{ op, query string }{
 	"IOC Management:read":                               {"indicator_search_v1", "limit=1"},
 	"Identity Protection Entities:read":                 {"QuerySensorsByFilter", "limit=1"},
 	"Identity Protection Policy Rules:read":             {"get_policy_rules_query", ""},
+	"IT Automation - Tasks:read":                        {"ITAutomationGetTasksByQuery", "limit=1"},
 	"IT Automation - Patch Management:read":             {"GetDeploymentConfigsByQueryV1", "limit=1"},
 	"Indicators (Falcon Intelligence):read":             {"QueryIntelIndicatorEntities", "limit=1"},
 	"Machine Learning Exclusions:read":                  {"exclusions_search_v2", "limit=1"},
 	"Monitoring rules (Falcon Intelligence Recon):read": {"QueryRulesV1", "limit=1"},
+	"Network Scan:read":                                 {"query_scansMixin0", "limit=1"},
 	"NGSIEM Scheduled Reports:read":                     {"ListScheduledReports", "limit=1"},
 	"NGSIEM:read":                                       {"GetSearchStatusV1", ""},
 	"Network Containment Allowlist:read":                {"QueryContainmentAllowlistRules", "filter=context%3A%27containment%27"},
+	"On-demand scans (ODS):read":                        {"query_scans", "limit=1"},
 	"Prevention Policies:read":                          {"queryPreventionPolicies", "limit=1"},
 	"Quarantined Files:read":                            {"QueryQuarantineFiles", "limit=1"},
 	"Real time response:read":                           {"RTR_ListAllSessions", "limit=1"},
@@ -138,7 +144,8 @@ func (c *Client) Probe(ctx context.Context, deadline time.Duration) *Probes {
 			q, _ := url.ParseQuery(pr.query)
 			_, err := c.Do(ctx, pr.op, Params{Query: q, Path: probePath[scope]})
 			r := classify(err)
-			if (r.Status == http.StatusBadRequest || r.Status == http.StatusNotFound) && probePath[scope] != nil {
+			madeUp := probePath[scope] != nil || strings.Contains(pr.query, "falcon-mcp-probe")
+			if (r.Status == http.StatusBadRequest || r.Status == http.StatusNotFound) && madeUp {
 				r = ProbeResult{State: ProbeOK} // the made-up id, refused past the scope check
 			}
 			switch {
