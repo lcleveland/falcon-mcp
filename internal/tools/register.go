@@ -109,12 +109,15 @@ func registerTool(s *mcp.Server, d Deps, t Tool, as []Action) error {
 		Description: t.Description + help(t, as),
 		InputSchema: schema,
 		Annotations: ann,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, map[string]any, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, map[string]any, error) {
 		a, err := pick(t, as, in)
 		if err != nil {
 			return nil, nil, err
 		}
 		if isWrite(a) {
+			if ask, err := d.askUser(req, t.Name, a, in); ask != nil || err != nil {
+				return ask, nil, err
+			}
 			out, err := d.write(ctx, t.Name, a, in)
 			return nil, out, err
 		}

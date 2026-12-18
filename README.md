@@ -24,15 +24,16 @@ Every tool takes an `action`; each tool's description lists its actions and what
 |---|---|---|
 | `falcon_status` | check (the default), guide, job_status, job_cancel | |
 | `falcon_api` | any GET, by `op` or `method` and `path` | see below |
-| `falcon_alert` | search, get, aggregate | update (triage) |
+| `falcon_alert` | search, search_all, get, aggregate | update (triage) |
 | `falcon_case` | search, get, list_templates, list_access_tags, get_access_tags, aggregate_slas, aggregate_templates, aggregate_access_tags, aggregate_notification_groups, aggregate_file_details | create, update, add_alert_evidence, add_event_evidence, add_user_evidence, add_custom_evidence, add_tags, remove_tags, add_access_tags, remove_access_tags (triage) |
 | `falcon_rtr` | search_sessions, search_audit_sessions, aggregate_sessions, get_session | init_session, pulse_session, delete_session, run_command, check_command_status, list_files, init_batch, pulse_batch, run_batch_command (rtr-read); run_responder_command, check_responder_status (rtr-respond) |
 | `falcon_quarantine` | search, get, preview_actions | release, unrelease (detection-remove); delete (destructive) |
-| `falcon_host` | search, get, search_hidden, get_online_state, get_login_history, get_network_history, search_containment_allowlist, get_containment_allowlist | add_tags, remove_tags (host-tags); contain, lift_containment, create_containment_allowlist_rule, update_containment_allowlist_rule, delete_containment_allowlist_rule (containment); suppress_detections, unsuppress_detections (detection-remove); hide_host, unhide_host (destructive); reveal_uninstall_token (uninstall-token) |
+| `falcon_ods` | search_scans, get_scans, search_scheduled_scans, get_scheduled_scans, search_scan_hosts, search_malicious_files | create_scan, schedule_scan, cancel_scans, delete_scheduled_scans (scans) |
+| `falcon_host` | search, get, search_hidden, get_online_state, get_login_history, search_content_state, get_content_state, get_network_history, search_containment_allowlist, get_containment_allowlist | add_tags, remove_tags (host-tags); contain, lift_containment, create_containment_allowlist_rule, update_containment_allowlist_rule, delete_containment_allowlist_rule (containment); suppress_detections, unsuppress_detections (detection-remove); hide_host, unhide_host (destructive); reveal_uninstall_token (uninstall-token) |
 | `falcon_host_group` | search, search_members | create, update, delete, add_hosts, remove_hosts (fleet-config) |
 | `falcon_discover` | search_applications, search_unmanaged_assets, search_managed_assets, search_logins, search_accounts |  |
 | `falcon_zta` | search, get, get_audit |  |
-| `falcon_patch` | search_assessments, search_assessment_scans, search_deployments, search_executions, search_host_deployments, search_host_deployment_patches | create_deployment, update_deployment, delete_deployments, cancel_executions (fleet-config) |
+| `falcon_patch` | search_assessments, search_assessment_scans, search_deployments, search_executions, search_host_deployments, search_host_deployment_patches, search_tasks, search_task_executions, get_task_executions, get_task_host_status, start_results_search, results_search_status, get_results | create_deployment, update_deployment, delete_deployments, cancel_executions (fleet-config); run_task, run_live_query, cancel_task_execution (it-automation) |
 | `falcon_sensor` | list_builds, search_kernels, search_installers |  |
 | `falcon_sensor_usage` | search_weekly |  |
 | `falcon_policy` | search, get, search_members | create, update, delete, perform, set_precedence, update_classes for device_control (fleet-config) |
@@ -45,8 +46,11 @@ Every tool takes an `action`; each tool's description lists its actions and what
 | `falcon_ngsiem` | search |  |
 | `falcon_correlation_rule` | search |  |
 | `falcon_workflow` | search_definitions, search_executions, get_execution_results | execute (workflows) |
+| `falcon_audit_log` | start_query, job_status, get_results, export |  |
 | `falcon_report` | search, get, search_executions, get_executions, download_execution, search_ngsiem_reports, get_ngsiem_reports | launch, create_ngsiem_report, update_ngsiem_report, delete_ngsiem_reports (workflows) |
-| `falcon_vulnerability` | search, search_serverless |  |
+| `falcon_vulnerability` | search, get_remediations, search_evaluation_logic, search_installed_patches, search_serverless |  |
+| `falcon_filevantage` | search_changes, get_changes, search_rule_groups, get_rule_groups, search_policies, get_policies |  |
+| `falcon_network_scan` | search_detections, search_scans, search_scan_runs, search_zones |  |
 | `falcon_cloud` | search_cspm_assets, search_kubernetes_containers, count_kubernetes_containers, search_images_vulnerabilities, search_insights, get_asset_insights, list_insight_definitions, search_iom_findings, search_suppression_rules, search_risks, search_groups, get_groups |  |
 | `falcon_shield` | search_checks, get_check_affected_entities, get_posture_metrics, get_check_compliance, search_alerts, get_activity_monitor, search_users, search_devices, search_apps, get_app_users, search_data_shares, get_integrations, get_system_users, get_supported_saas, get_system_logs |  |
 | `falcon_data_protection` | search_classifications, search_policies, search_content_patterns |  |
@@ -80,14 +84,17 @@ All are off by default. A disabled capability's actions are removed from the too
 | `--allow-rtr-respond` | `falcon_rtr` run_responder_command on one host: `cp`, `get`, `kill`, `memdump`, `mkdir`, `mv`, `put`, `reg` delete/load/set/unload, `rm`, `umount`, `xmemdump`, `zip` |
 | `--allow-destructive` | `falcon_host` hide_host, unhide_host; `falcon_quarantine` delete |
 | `--allow-uninstall-token` | `falcon_host` reveal_uninstall_token: one host's uninstall (maintenance) token, confirmed by hostname, with the reason as Falcon's audit message. The bulk maintenance token is never revealed |
+| `--allow-scans` | `falcon_ods` create_scan, schedule_scan, cancel_scans, delete_scheduled_scans. A scan with `quarantine` true quarantines what it finds |
+| `--allow-it-automation` | `falcon_patch` run_task, run_live_query, cancel_task_execution: Falcon for IT scripts and osquery run on every host the target matches |
 | `--allow-workflows` | `falcon_workflow` execute, import, update, enable, disable, delete; `falcon_report` launch and NGSIEM scheduled report create, update, delete; through `falcon_api`, invoking an AgentWorks agent |
 
 **Write safety:**
 - Every write requires `reason`. It goes to the audit log (with the tool, action, capability, target ids and Falcon's trace ID) before the call is sent and again with the outcome. Where Falcon has a comment or note field, the reason goes there too: alert comments, the note on containment and detection suppression, and the comment on quarantine, custom IOA, IOC, exclusion and firewall rule-group writes. Elsewhere (RTR, cases, workflow and report runs) it is audit-logged only.
 - A write touches at most `--max-bulk` records (1000), or Falcon's own per-call limit when that is lower.
 - Writes that act on records take `ids`; some (alert updates, for one) take a `filter` instead. A filter is first resolved to ids with reads only; if it matches nothing, or more than the limit, nothing is sent. Otherwise the reply says how many records it matches, and the write runs only when repeated with `confirm` equal to that count.
-- With `--max-job` above the per-call limit, a filter matching more than one call may send (up to `--max-job`) runs as a background job once confirmed with its count, and the call returns `job_id` at once. Search APIs cannot page that far (alerts stop at 10,000), so the job takes the first matches, sends them in batches of the per-call limit, and queries again: the write must take records out of the filter (`status:'new'` for a close, `tags:!'x'` for adding tag `x`). It stops when the filter matches nothing, when it reaches the confirmed count, or when a batch takes nothing out of the filter (so it cannot loop). A 429, 5xx or network error waits and goes on, by re-querying rather than resending; five in a row fail the job. Every batch is audit-logged with the job id, as are the start (with the reason) and the end. `falcon_status` `job_status` reports state, processed, remaining estimate and last error, and `job_cancel` stops a job. One job runs per action at a time. Jobs live in memory: a restart ends them, and rerunning the same filter write resumes.
+- With `--max-job` above the per-call limit, a filter matching more than one call may send (up to `--max-job`) runs as a background job once confirmed with its count, and the call returns `job_id` at once. The query a write resolves its filter with cannot page that far (alert queries stop at 10,000; `falcon_alert` search_all reads past it, but writes resolve with the query), so the job takes the first matches, sends them in batches of the per-call limit, and queries again: the write must take records out of the filter (`status:'new'` for a close, `tags:!'x'` for adding tag `x`). It stops when the filter matches nothing, when it reaches the confirmed count, or when a batch takes nothing out of the filter (so it cannot loop). A 429, 5xx or network error waits and goes on, by re-querying rather than resending; five in a row fail the job. Every batch is audit-logged with the job id, as are the start (with the reason) and the end. `falcon_status` `job_status` reports state, processed, remaining estimate and last error, and `job_cancel` stops a job. One job runs per action at a time. Jobs live in memory: a restart ends them, and rerunning the same filter write resumes.
 - Host actions (contain, lift containment, suppress detections, hide and unhide, uninstall-token reveal, RTR responder commands) take exactly one device id and need `confirm` equal to that host's hostname. A mismatch fails before anything is sent.
+- Writes under containment, destructive, rtr-respond, uninstall-token and it-automation ask the person at the client to confirm, when the client supports MCP elicitation: the call returns an input request with the tool, action, target and reason, and the write is sent only if they accept. Clients without elicitation are not asked; the flags and `confirm` are the guard there.
 - Writes are never retried automatically. Falcon takes no idempotency keys, so a retried write could happen twice. (A background job re-queries its filter after a failed batch instead, so records the failed call did change are not sent again.)
 
 ## Probe
@@ -165,7 +172,7 @@ Every scope, in the console's order; leave the "not used" ones unticked. **Read*
 | Application Abuse Exclusions | not used | |
 | App Logs | not used | |
 | Apps | not used | |
-| Audit Logs | not used | |
+| Audit Logs | siem | |
 | Case Analyst Dashboards | not used | |
 | Case SOC Dashboards | not used | |
 | Case Templates | respond | |
@@ -188,7 +195,7 @@ Every scope, in the console's order; leave the "not used" ones unticked. **Read*
 | Channel File Control Settings | not used | |
 | Deployment Coordinator | not used | |
 | Detections | not used | |
-| Device Content | not used | |
+| Device Content | hosts | |
 | Device control policies | prevent | fleet-config |
 | Hosts | hosts | host-tags, containment, detection-remove, destructive |
 | Assets | hosts | |
@@ -230,7 +237,7 @@ Every scope, in the console's order; leave the "not used" ones unticked. **Read*
 | NGSIEM Persisted Aggregations | not used | |
 | NGSIEM Saved Queries | not used | |
 | NGSIEM Scheduled Reports | siem | workflows |
-| On-demand scans (ODS) | not used | |
+| On-demand scans (ODS) | respond | scans |
 | Prevention policies | prevent | fleet-config |
 | Quarantined Files | respond | detection-remove, destructive |
 | Quick Scan (Falcon Intelligence) | not used | |
@@ -263,6 +270,9 @@ Scopes the server uses that are not in that list; find them by name:
 |---|---|---|
 | Firewall Management | prevent | fleet-config |
 | IT Automation - Patch Management | hosts | fleet-config |
+| IT Automation - Tasks (the label this server uses; grant the console's IT Automation task, execution and live-query scopes) | hosts | it-automation |
+| Falcon FileVantage | exposure | |
+| Network Scan (the label this server uses; grant the console's network scanning scopes) | exposure | |
 | Monitoring rules (Falcon Intelligence Recon) | intel | |
 | Vulnerabilities | exposure | |
 | Falcon Container Image | exposure | |

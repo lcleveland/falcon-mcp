@@ -196,6 +196,9 @@ in
   module-uninstall-token-warn = warns "uninstall-token-warn" {
     allow.uninstall-token = true;
   } "allow.uninstall-token is true";
+  module-it-automation-warn = warns "it-automation-warn" {
+    allow.it-automation = true;
+  } "allow.it-automation is true";
 
   module-no-secret = mustFail "no-secret" { clientSecretFile = null; } "clientSecretFile";
   module-secret-in-store = mustFail "secret-in-store" {

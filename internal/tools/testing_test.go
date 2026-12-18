@@ -25,8 +25,9 @@ func sessionWith(t *testing.T, cfg *config.Config, probes *falcon.Probes, tokenS
 	return sessionLog(t, cfg, probes, tokenStatus, h, nil)
 }
 
-// sessionLog is sessionWith, logging to log.
-func sessionLog(t *testing.T, cfg *config.Config, probes *falcon.Probes, tokenStatus int, h http.HandlerFunc, log *slog.Logger) *mcp.ClientSession {
+// sessionLog is sessionWith, logging to log; opts, if given, configure the
+// client (an elicitation handler).
+func sessionLog(t *testing.T, cfg *config.Config, probes *falcon.Probes, tokenStatus int, h http.HandlerFunc, log *slog.Logger, opts ...*mcp.ClientOptions) *mcp.ClientSession {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/oauth2/token" {
@@ -47,7 +48,11 @@ func sessionLog(t *testing.T, cfg *config.Config, probes *falcon.Probes, tokenSt
 	if _, err := s.Connect(ctx, st, nil); err != nil {
 		t.Fatal(err)
 	}
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "client"}, nil).Connect(ctx, ct, nil)
+	var o *mcp.ClientOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "client"}, o).Connect(ctx, ct, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

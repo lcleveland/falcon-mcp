@@ -18,8 +18,9 @@ import (
 )
 
 // Write jobs: a filter write matching more than one call may send runs in
-// the background in batches of the per-call limit. Search APIs cannot page
-// that far (alerts stop at 10,000), so a job sends the first matches and
+// the background in batches of the per-call limit. The query ops writes
+// resolve with cannot page that far (alert queries stop at 10,000; only the
+// combined POST search, a read, goes past it), so a job sends the first matches and
 // queries again: the write must take records out of the filter. Jobs live
 // in memory; a restart ends them, and rerunning the filter resumes.
 var (

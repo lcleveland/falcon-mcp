@@ -419,6 +419,9 @@ func TestCapabilityMap(t *testing.T) {
 		"falcon_rtr init_session": "rtr-read", "falcon_rtr pulse_session": "rtr-read", "falcon_rtr delete_session": "rtr-read",
 		"falcon_rtr run_command": "rtr-read", "falcon_rtr init_batch": "rtr-read", "falcon_rtr pulse_batch": "rtr-read",
 		"falcon_rtr run_batch_command": "rtr-read", "falcon_rtr run_responder_command": "rtr-respond",
+
+		"falcon_ods create_scan": "scans", "falcon_ods schedule_scan": "scans", "falcon_ods cancel_scans": "scans", "falcon_ods delete_scheduled_scans": "scans",
+		"falcon_patch run_task": "it-automation", "falcon_patch run_live_query": "it-automation", "falcon_patch cancel_task_execution": "it-automation",
 	}
 	for _, typ := range []string{"ioa", "ml", "sensor_visibility", "certificate"} {
 		for _, a := range []string{"create", "update", "delete"} {

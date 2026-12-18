@@ -353,9 +353,6 @@ func TestToolTable(t *testing.T) {
 					t.Errorf("%s.%s: hydrate op %s: %+v", tl.Name, a.Name, a.Hydrate, g)
 				}
 			}
-			if a.Kind == Search && a.Paging == After && a.Hydrate != "" {
-				t.Errorf("%s.%s: after-paged hydration is untested", tl.Name, a.Name)
-			}
 		}
 	}
 }

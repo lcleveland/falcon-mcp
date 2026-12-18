@@ -74,6 +74,11 @@ var noGuide = []string{
 	"falcon_case list_access_tags", "falcon_report search_ngsiem_reports",
 	"falcon_patch search_assessments", "falcon_patch search_assessment_scans", "falcon_patch search_deployments",
 	"falcon_patch search_executions", "falcon_patch search_host_deployments", "falcon_patch search_host_deployment_patches",
+	"falcon_patch search_tasks", "falcon_patch search_task_executions", "falcon_host search_content_state",
+	"falcon_vulnerability search_evaluation_logic", "falcon_vulnerability search_installed_patches",
+	"falcon_ods search_scans", "falcon_ods search_scheduled_scans", "falcon_ods search_scan_hosts", "falcon_ods search_malicious_files",
+	"falcon_filevantage search_changes", "falcon_network_scan search_detections", "falcon_network_scan search_scans",
+	"falcon_network_scan search_scan_runs", "falcon_network_scan search_zones",
 }
 
 func TestEveryFilterNamesAGuide(t *testing.T) {

@@ -290,7 +290,11 @@ func (d Deps) search(ctx context.Context, tool string, a Action, in Input) (map[
 		return nil, err
 	}
 
-	env, err := d.call(ctx, a.Op, falcon.Params{Query: q})
+	p := falcon.Params{Query: q}
+	if op, _ := falcon.Lookup(a.Op); op.Method == http.MethodPost {
+		p = postSearch(q, limit)
+	}
+	env, err := d.call(ctx, a.Op, p)
 	if err != nil {
 		return nil, err
 	}
@@ -339,6 +343,20 @@ func (d Deps) search(ctx context.Context, tool string, a Action, in Input) (map[
 		out["total"] = *pg.Total
 	}
 	return out, nil
+}
+
+// postSearch moves a search's filter, sort, limit and paging token into a
+// JSON body, for the combined searches that are POSTs (alerts past 10,000).
+func postSearch(q url.Values, limit int) falcon.Params {
+	body := map[string]any{"limit": limit}
+	for _, k := range []string{"filter", "sort", "after"} {
+		if v := q.Get(k); v != "" {
+			body[k] = v
+		}
+		q.Del(k)
+	}
+	q.Del("limit")
+	return falcon.Params{Query: q, Body: body}
 }
 
 // aggregate runs an unpaged call: a POST body, or a GET with a filter.

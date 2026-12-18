@@ -86,6 +86,17 @@ var siemTools = []Tool{
 			{Name: "delete_ngsiem_reports", Help: "delete Next-Gen SIEM scheduled reports by id (ids); params search_domain (the view or repo).",
 				Kind: Write, Capability: "workflows", Op: "DeleteScheduledReport", Target: TargetIDs, MaxIDs: maxQueryIDs, Params: []string{"search_domain"}, Send: ngsiemReportDelete},
 		}},
+	{Name: "falcon_audit_log", Group: "siem", Title: "Audit logs",
+		Description: "The Falcon console audit log: who changed what in the tenant (logins, policy and user changes, API client use). Queries run as jobs: start_query, then job_status until done, then get_results.",
+		Actions: []Action{
+			{Name: "start_query", Help: "start an audit-log query job; body {start_time, end_time (RFC 3339), and optional lists to match: actor_id, actor_ip, action, category, target_id, geo_country, ...; sort}. Returns the job id.", Kind: Aggregate,
+				Op: "CreateQueryJob", NoFilter: true},
+			{Name: "job_status", Help: "a query job's state, by job id (ids, one).", Kind: Get, Op: "PollQueryJobStatus", IDs: "one:id"},
+			{Name: "get_results", Help: "a finished query job's audit events, by job id (ids, one); params offset, limit, include_descriptions.", Kind: Get,
+				Op: "GetQueryResults", IDs: "one:id", Params: []string{"offset", "limit", "include_descriptions"}},
+			{Name: "export", Help: "a finished query job's events as a file, by job id (ids, one); params format (required: csv or json), include_descriptions.", Kind: Get,
+				Op: "ExportQueryResults", IDs: "one:id", Params: []string{"format", "include_descriptions"}},
+		}},
 }
 
 func workflowExecute(w WriteCall) (falcon.Params, error) {

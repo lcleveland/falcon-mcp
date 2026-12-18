@@ -316,3 +316,10 @@ func deleteIDs(comment bool) sender {
 		return falcon.Params{Query: q}, nil
 	}
 }
+
+// idsBody sends the targets as a JSON body {key: [...]}.
+func idsBody(key string) sender {
+	return func(w WriteCall) (falcon.Params, error) {
+		return falcon.Params{Body: map[string]any{key: w.Targets}}, nil
+	}
+}

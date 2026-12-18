@@ -29,6 +29,9 @@ var hostsTools = []Tool{
 			{Name: "get_online_state", Help: "whether hosts are online, offline or unknown now, by device id (ids).", Kind: Get, Op: "GetOnlineState_V1"},
 			{Name: "get_login_history", Help: "recent interactive logins (user, time, logon type) on hosts by device id (ids); params from and to (RFC 3339) bound the window, limit (1-100) the logins per host.", Kind: Get,
 				Op: "QueryDeviceLoginHistoryV2", IDs: "body:ids", Params: []string{"from", "to", "limit"}},
+			{Name: "search_content_state", Help: "each host's content state (the channel and version of rapid-response and template content it runs), matching filter.", Kind: Search,
+				Op: "queries_states_v1", Hydrate: "entities_states_v1"},
+			{Name: "get_content_state", Help: "content state by device id (ids).", Kind: Get, Op: "entities_states_v1"},
 			{Name: "get_network_history", Help: "the local IP and MAC addresses hosts have had, with when each was first seen, by device id (ids).", Kind: Get,
 				Op: "QueryGetNetworkAddressHistoryV1", IDs: "body:ids"},
 			{Name: "add_tags", Help: "add Falcon grouping tags (tags, at most 50) to hosts by device id (ids), or by filter with confirm=<count>. Dynamic host groups can match tags, so this can change a host's policies.",
@@ -112,8 +115,8 @@ var hostsTools = []Tool{
 			{Name: "get_audit", Help: "the tenant-wide score summary: per platform, its score, host count and gaps (signals met by fewer than all hosts, with the share that meet them); params detail (true for every signal).",
 				Kind: Custom, Op: "getAuditV1", Run: ztaAudit, Params: []string{"detail"}},
 		}},
-	{Name: "falcon_patch", Group: "hosts", Title: "Patch management",
-		Description: "Falcon for IT patch management: OS patch assessments of hosts, patch deployments, their runs and each host's result.",
+	{Name: "falcon_patch", Group: "hosts", Title: "Falcon for IT",
+		Description: "Falcon for IT: patch management (OS patch assessments of hosts, patch deployments, their runs and each host's result), and tasks and live queries (scripts and osquery run on hosts) with their executions and results.",
 		Actions: []Action{
 			{Name: "search_assessments", Help: "missing and installed OS patches per host, matching filter; params facets (vulnerability_counts, the default, or vulnerabilities).", Kind: Search,
 				Op: "CombinedOSAssessments", Paging: After, Params: []string{"facets"},
@@ -133,6 +136,26 @@ var hostsTools = []Tool{
 			{Name: "search_host_deployment_patches", Help: "the patches of one host deployment; filter must include host_deployment_id:'<id>', optionally status:'installed' or 'not-installed'.", Kind: Search,
 				Op:    "GetHostDeploymentPatchesByQueryV1",
 				Brief: []string{"id", "host_deployment_id", "name", "version", "severity", "status", "error_msg"}},
+			{Name: "search_tasks", Help: "Falcon for IT tasks (saved scripts and queries) matching filter.", Kind: Search,
+				Op: "ITAutomationGetTasksByQuery"},
+			{Name: "search_task_executions", Help: "task and live-query executions matching filter, e.g. task_id:'<id>'.", Kind: Search,
+				Op: "ITAutomationGetTaskExecutionsByQuery"},
+			{Name: "get_task_executions", Help: "task executions by id (ids).", Kind: Get, Op: "ITAutomationGetTaskExecution"},
+			{Name: "get_task_host_status", Help: "each host's status in task executions by id (ids); params filter, sort, offset, limit.", Kind: Get,
+				Op: "ITAutomationGetTaskExecutionHostStatus", Params: []string{"filter", "sort", "offset", "limit"}},
+			{Name: "start_results_search", Help: "start a search of one execution's results; body {task_execution_id, start, end, filter_expressions, group_by_fields}. Returns a search id for results_search_status and get_results.", Kind: Aggregate,
+				Op: "ITAutomationStartExecutionResultsSearch", NoFilter: true},
+			{Name: "results_search_status", Help: "whether a results search is done, by search id (ids, one).", Kind: Get,
+				Op: "ITAutomationGetExecutionResultsSearchStatus", IDs: "one:id"},
+			{Name: "get_results", Help: "a finished results search's rows, by search id (ids, one); params offset, limit, sort.", Kind: Get,
+				Op: "ITAutomationGetExecutionResults", IDs: "one:id", Params: []string{"offset", "limit", "sort"}},
+			{Name: "run_task", Help: "run a Falcon for IT task on hosts; body {task_id, target (FQL over hosts), arguments, guardrails: {run_time_limit_millis}, discover_new_hosts, discover_offline_hosts, distribute, expiration_interval}. " +
+				"It runs the task's script on every matching host.",
+				Kind: Write, Capability: "it-automation", Op: "ITAutomationStartTaskExecution", Inputs: []string{"body"}, Send: entity("", false, false)},
+			{Name: "run_live_query", Help: "run an ad-hoc script or osquery on hosts; body {target (FQL over hosts), osquery, or queries: {windows|linux|mac: {action_type: script, language, content, args}}, output_parser_config, guardrails, ...}.",
+				Kind: Write, Capability: "it-automation", Op: "ITAutomationRunLiveQuery", Inputs: []string{"body"}, Send: entity("", false, false)},
+			{Name: "cancel_task_execution", Help: "cancel task execution id; hosts that already ran it keep the effects.",
+				Kind: Write, Capability: "it-automation", Op: "ITAutomationCancelTaskExecution", Inputs: []string{"id"}, Send: cancelTaskExecution},
 			{Name: "create_deployment", Help: "create a patch deployment configuration; body {name, platform, target_hosts (FQL), target_patches (FQL), schedule, reboot_options, recurring, run_now_no_schedule, disabled, ...}. " +
 				"An enabled deployment installs patches (and may reboot hosts) on its schedule, or at once with run_now_no_schedule.",
 				Kind: Write, Capability: "fleet-config", Op: "CreateDeploymentConfig", Inputs: []string{"body"}, Send: entity("", false, false)},
@@ -302,4 +325,13 @@ func allowlistRule(withID bool) sender {
 		}
 		return p, err
 	}
+}
+
+// cancelTaskExecution sends the execution id as the body's
+// task_execution_id.
+func cancelTaskExecution(w WriteCall) (falcon.Params, error) {
+	if w.ID == "" {
+		return falcon.Params{}, errors.New("this action needs id, the task execution to cancel")
+	}
+	return falcon.Params{Body: map[string]any{"task_execution_id": w.ID}}, nil
 }
