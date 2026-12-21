@@ -10,7 +10,6 @@ var (
 	aidrSkillBrief      = []string{"Id", "SkillName", "SkillDescription", "SkillDirectoryHash", "FirstSeen", "LastSeen"}
 	aidrSkillUsageBrief = []string{"AgenticSessionId", "aid", "AgenticSkill", "AgenticToolUseId"}
 	aidrOSUserBrief     = []string{"Aid", "Username", "ObjectSid", "FirstSeen", "LastSeen"}
-	aidrPromptBrief     = []string{"AgenticSessionId", "aid", "AgenticPrompt", "timestamp"}
 	aidrDetectionBrief  = []string{"CompositeId", "AgentId", "Name", "SeverityName", "Severity", "RiskScore", "AgenticProductTagName", "Tactic", "Technique", "Status", "Timestamp"}
 	aidrMCPServerBrief  = []string{"Id", "Cim.MCPServerName.serverName", "LastUsedTime", "FirstSeen", "LastSeen"}
 	aidrInstallBrief    = []string{"Id", "SensorId", "Hostname", "AgentName", "AgentProductName", "AgentVersion", "InstallSource", "BinaryPath", "LastSeen"}
@@ -32,10 +31,10 @@ const (
 var aiTools = []Tool{
 	{Name: "falcon_guardian", Group: "ai", Title: "AI agent detection (AIDR)",
 		Guides: []string{"falcon://guardian/entities/schema-guide", "falcon://guardian/events/examples-guide"},
-		Description: "Falcon AIDR: AI agents (Claude Code, Cursor, Copilot...) seen on hosts, and their sessions, tools, skills, prompts, process activity and detections. " +
+		Description: "Falcon AIDR: AI agents (Claude Code, Cursor, Copilot...) seen on hosts, and their sessions, tools, skills, process activity and detections. " +
 			"These actions take no FQL filter or sort; they narrow by params, chiefly time_range (e.g. 24h, 7d; hours or days only; the event routes default to 2h and cap at 7d, the inventory routes allow up to 90d). " +
 			"Ids: aid/sensor_id is a 32-hex HOST id (an agent's SensorId); an agent's Id is an opaque record token; session_id is the AgenticSessionId UUID (or aisess:{aid}:{uuid}). " +
-			"product takes a name like CLAUDE_CODE, never the numeric tag the API returns. Offsets above 1000 are refused; narrow time_range instead.",
+			"product takes a name like CLAUDE_CODE, never the numeric tag the API returns. Offsets above 1000 are refused (above 400 for search_executions, search_tool_usage and search_skill_usage, which also return at most 200 per page); narrow time_range instead.",
 		Actions: []Action{
 			// Inventory. The queries return full records, so nothing is hydrated.
 			{Name: "search_agents", Help: "AI agents; params time_range, product, hostname.", Kind: Search, NoFilter: true, TotalIsEnd: true,
@@ -65,15 +64,13 @@ var aiTools = []Tool{
 
 			// Events: per-invocation activity.
 			{Name: "search_executions", Help: "agent process runs with model and token counts (the per-host session view); params time_range, aid, session_id.", Kind: Search, NoFilter: true, TotalIsEnd: true,
-				Op: "queryExecutionsV1", Params: []string{"time_range", "aid", "session_id"}, Brief: aidrExecutionBrief, Guide: aidrSchema},
+				Op: "queryExecutionsV1", MaxLimit: 200, Params: []string{"time_range", "aid", "session_id"}, Brief: aidrExecutionBrief, Guide: aidrSchema},
 			{Name: "get_executions", Help: "executions of one session (ids: one session_id); params context_process_id.", Kind: Get,
 				Op: "entitiesExecutionsV1", IDs: "one:id", Params: []string{"context_process_id"}},
 			{Name: "search_tool_usage", Help: "tool calls (Bash, Read, WebFetch...); params time_range, tool_name (exact, case-sensitive), aid, session_id.", Kind: Search, NoFilter: true, TotalIsEnd: true,
-				Op: "queryToolUsageV1", Params: []string{"time_range", "tool_name", "aid", "session_id"}, Brief: aidrToolUsageBrief, Guide: aidrSchema},
+				Op: "queryToolUsageV1", MaxLimit: 200, Params: []string{"time_range", "tool_name", "aid", "session_id"}, Brief: aidrToolUsageBrief, Guide: aidrSchema},
 			{Name: "search_skill_usage", Help: "skill invocations; params time_range, name (exact), aid, session_id.", Kind: Search, NoFilter: true, TotalIsEnd: true,
-				Op: "querySkillUsageV1", Params: []string{"time_range", "name", "aid", "session_id"}, Brief: aidrSkillUsageBrief, Guide: aidrSchema},
-			{Name: "search_prompts", Help: "user prompt text; params time_range, session_id, aid.", Kind: Search, NoFilter: true, TotalIsEnd: true,
-				Op: "queryPromptsV1", Params: []string{"time_range", "session_id", "aid"}, Brief: aidrPromptBrief, Guide: aidrSchema},
+				Op: "querySkillUsageV1", MaxLimit: 200, Params: []string{"time_range", "name", "aid", "session_id"}, Brief: aidrSkillUsageBrief, Guide: aidrSchema},
 			{Name: "search_detections", Help: "alerts involving an AI agent process; params time_range, agent_id (the 32-hex SensorId, not the agent Id), product.", Kind: Search, NoFilter: true, TotalIsEnd: true,
 				Op: "queryDetectionsV1", Params: []string{"time_range", "agent_id", "product"}, Brief: aidrDetectionBrief, Guide: aidrEvents},
 
