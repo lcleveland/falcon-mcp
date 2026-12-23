@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -184,5 +185,49 @@ func TestConfirmationBoundToCall(t *testing.T) {
 	}
 	if res := call(args, first.RequestState); !res.IsError || len(r.requests()) != 1 {
 		t.Errorf("replay: %+v, %d sent", res, len(r.requests()))
+	}
+}
+
+// Ticking batch approves the same write on other targets for askTTL; any
+// other change (here the reason) asks again. The hostname check still runs
+// per host.
+func TestBatchApprovalCoversOtherTargetsOnly(t *testing.T) {
+	batches.Lock()
+	clear(batches.m)
+	batches.Unlock()
+	f := &fakeWrites{}
+	hosts := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/devices/entities/devices/v2" {
+			f.ServeHTTP(w, r)
+			return
+		}
+		var in struct{ IDs []string }
+		json.NewDecoder(r.Body).Decode(&in)
+		fmt.Fprintf(w, `{"resources":[{"device_id":%q,"hostname":"WS-0001"}]}`, in.IDs[0])
+	}
+	cfg := &config.Config{Allow: map[string]bool{"containment": true}, MaxBulk: 1000}
+	asked := 0
+	opts := &mcp.ClientOptions{ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		asked++
+		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"batch": true}}, nil
+	}}
+	cs := sessionLog(t, cfg, nil, http.StatusAccepted, hosts, nil, opts)
+	for _, c := range []struct {
+		id, confirm, reason string
+		asked               int
+		ok                  bool
+	}{
+		{"aid-1", "WS-0001", "r", 1, true},
+		{"aid-2", "WS-0001", "r", 1, true},     // other host: batched
+		{"aid-3", "WS-9999", "r", 1, false},    // batched, but the hostname check refuses it
+		{"aid-4", "WS-0001", "other", 2, true}, // other reason: asks
+	} {
+		_, isErr, text := callTool(t, cs, "falcon_host_write", map[string]any{"action": "lift_containment", "id": c.id, "confirm": c.confirm, "reason": c.reason})
+		if asked != c.asked || isErr == c.ok {
+			t.Errorf("%s %q: asked %d, error %v: %s", c.id, c.reason, asked, isErr, text)
+		}
+	}
+	if w := f.writes(); len(w) != 3 {
+		t.Errorf("writes %+v", w)
 	}
 }

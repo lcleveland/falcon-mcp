@@ -45,6 +45,18 @@ var spent = struct {
 	m map[string]time.Time
 }{m: map[string]time.Time{}}
 
+// batches holds batch digests (callDigest without the target) the person
+// approved for every target, until they expire.
+var batches = struct {
+	sync.Mutex
+	m map[string]time.Time
+}{m: map[string]time.Time{}}
+
+// targetFields name the hosts or objects a write acts on; a batch approval
+// covers calls that differ only in these. filter is kept: it can widen to
+// any number of hosts.
+var targetFields = []string{"id", "ids", "confirm"}
+
 var errUnbound = errors.New("not sent: the confirmation does not match this call (changed arguments, replayed, expired or missing); call again to be asked")
 
 // askUser puts a write in askFirst in front of the person before it is
@@ -66,6 +78,13 @@ func (d Deps) askUser(req *mcp.CallToolRequest, tool string, a Action, in Input)
 			return nil, err
 		}
 		if e, ok := r.(*mcp.ElicitResult); ok && e.Action == "accept" {
+			if e.Content["batch"] == true {
+				if b, err := batchDigest(req); err == nil {
+					batches.Lock()
+					batches.m[b] = time.Now().Add(askTTL)
+					batches.Unlock()
+				}
+			}
 			return nil, nil
 		}
 		return nil, fmt.Errorf("not sent: the user did not confirm %s %s", tool, a.Name)
@@ -78,6 +97,9 @@ func (d Deps) askUser(req *mcp.CallToolRequest, tool string, a Action, in Input)
 	}
 	// Writes refused without an API call are not put to the person first.
 	if !d.Config.Allow[a.Capability] || strings.TrimSpace(in.Reason) == "" {
+		return nil, nil
+	}
+	if batched(req, time.Now()) {
 		return nil, nil
 	}
 	state, err := newState(req, time.Now())
@@ -100,8 +122,11 @@ func (d Deps) askUser(req *mcp.CallToolRequest, tool string, a Action, in Input)
 	msg += "? Reason: " + strings.TrimSpace(in.Reason)
 	return &mcp.CallToolResult{
 		InputRequests: mcp.InputRequestMap{confirmID: &mcp.ElicitParams{
-			Message:         msg,
-			RequestedSchema: &jsonschema.Schema{Type: "object", Properties: map[string]*jsonschema.Schema{}},
+			Message: msg,
+			RequestedSchema: &jsonschema.Schema{Type: "object", Properties: map[string]*jsonschema.Schema{
+				"batch": {Type: "boolean", Default: json.RawMessage("false"), Title: "Apply to the rest of this batch",
+					Description: "For 10 minutes, the same action, reason and settings on other hosts or objects run without asking"},
+			}},
 		}},
 		RequestState: state,
 	}, nil
@@ -121,6 +146,36 @@ func callDigest(req *mcp.CallToolRequest) (string, error) {
 		return "", err
 	}
 	return req.Params.Name + "\x00" + string(b), nil
+}
+
+// batchDigest is callDigest without targetFields.
+func batchDigest(req *mcp.CallToolRequest) (string, error) {
+	var args map[string]any
+	if len(req.Params.Arguments) > 0 {
+		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+			return "", err
+		}
+	}
+	for _, f := range targetFields {
+		delete(args, f)
+	}
+	b, err := json.Marshal(args)
+	if err != nil {
+		return "", err
+	}
+	return req.Params.Name + "\x00" + string(b), nil
+}
+
+// batched reports whether the person approved this call's batch and it has
+// not expired.
+func batched(req *mcp.CallToolRequest, now time.Time) bool {
+	b, err := batchDigest(req)
+	if err != nil {
+		return false
+	}
+	batches.Lock()
+	defer batches.Unlock()
+	return now.Before(batches.m[b])
 }
 
 func sign(nonce, at, digest string) string {
