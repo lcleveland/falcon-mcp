@@ -8,7 +8,7 @@ The server is read-only by default. Writes are turned on per **capability** (tri
 
 | Group | Tools |
 |---|---|
-| core (always on) | `falcon_status` (auth, cloud, rate-limit headroom, the startup probe, `action=guide`, and background write jobs), `falcon_api` (any Falcon operation, capability-gated) |
+| core (always on) | `falcon_status` (auth, cloud, rate-limit headroom, the startup probe, `action=guide`, and background write jobs), `falcon_api` (any Falcon read), `falcon_api_write` (any unowned Falcon write, capability-gated) |
 | respond | `falcon_alert`, `falcon_case`, `falcon_rtr` (Real Time Response), `falcon_quarantine` |
 | hosts | `falcon_host`, `falcon_host_group`, `falcon_discover` (applications, managed and unmanaged assets, logins, accounts), `falcon_zta` (Zero Trust Assessment), `falcon_patch` (Falcon for IT patch management), `falcon_sensor` (builds, kernels, installers), `falcon_sensor_usage` |
 | prevent | `falcon_policy` (by `policy_type`: prevention, sensor_update, firewall, device_control, response, content_update), `falcon_exclusion` (by `exclusion_type`: ioa, ml, sensor_visibility, certificate), `falcon_firewall`, `falcon_custom_ioa`, `falcon_ioc` |
@@ -18,15 +18,15 @@ The server is read-only by default. Writes are turned on per **capability** (tri
 | identity | `falcon_identity` (Identity Protection GraphQL and policy rules), `falcon_permission` (console permissions, read-only) |
 | ai | `falcon_guardian` (AIDR: AI agents seen on hosts), `falcon_agentworks` (Charlotte AI AgentWorks) |
 
-Every tool takes an `action`; each tool's description lists its actions and what they take. A write action exists only while its capability is on:
+Every tool takes an `action`; each tool's description lists its actions and what they take. A tool's write actions live in a separate `<tool>_write` tool (for example `falcon_host_write contain`), listed only while one of its capabilities is on; every tool whose name does not end in `_write` is read-only, so a client can allow `falcon_*` tools and ask before each `*_write` one (a test enforces this):
 
-| Tool | Read actions | Write actions (capability) |
+| Tool | Read actions | `<tool>_write` actions (capability) |
 |---|---|---|
 | `falcon_status` | check (the default), guide, job_status, job_cancel | |
-| `falcon_api` | any GET, by `op` or `method` and `path` | see below |
+| `falcon_api` | any read, by `op` or `method` and `path` | `falcon_api_write`: see below |
 | `falcon_alert` | search, search_all, get, aggregate | update (triage) |
 | `falcon_case` | search, get, list_templates, list_access_tags, get_access_tags, aggregate_slas, aggregate_templates, aggregate_access_tags, aggregate_notification_groups, aggregate_file_details | create, update, add_alert_evidence, add_event_evidence, add_user_evidence, add_custom_evidence, add_tags, remove_tags, add_access_tags, remove_access_tags (triage) |
-| `falcon_rtr` | search_sessions, search_audit_sessions, aggregate_sessions, get_session | init_session, pulse_session, delete_session, run_command, check_command_status, list_files, init_batch, pulse_batch, run_batch_command (rtr-read); run_responder_command, check_responder_status (rtr-respond) |
+| `falcon_rtr` | search_sessions, search_audit_sessions, aggregate_sessions, get_session; check_command_status, list_files (rtr-read); check_responder_status (rtr-respond) | init_session, pulse_session, delete_session, run_command, init_batch, pulse_batch, run_batch_command (rtr-read); run_responder_command (rtr-respond) |
 | `falcon_quarantine` | search, get, preview_actions | release, unrelease (detection-remove); delete (destructive) |
 | `falcon_ods` | search_scans, get_scans, search_scheduled_scans, get_scheduled_scans, search_scan_hosts, search_malicious_files | create_scan, schedule_scan, cancel_scans, delete_scheduled_scans (scans) |
 | `falcon_host` | search, get, search_hidden, get_online_state, get_login_history, search_content_state, get_content_state, get_network_history, search_containment_allowlist, get_containment_allowlist | add_tags, remove_tags (host-tags); contain, lift_containment, create_containment_allowlist_rule, update_containment_allowlist_rule, delete_containment_allowlist_rule (containment); suppress_detections, unsuppress_detections (detection-remove); hide_host, unhide_host (destructive); reveal_uninstall_token (uninstall-token) |
@@ -66,7 +66,7 @@ Searches:
 
 Gets take up to 200 `ids`. Get, aggregate and write actions take `raw: true` to return Falcon's reply as sent (meta, errors and every field, capped at 60 KiB) instead of the shaped result; searches refuse it, since they page over several replies. Timestamps come back as RFC 3339 UTC. Reads are retried once on a 429 or 5xx, honouring `X-RateLimit-RetryAfter`.
 
-`falcon_api` calls any operation in the generated table by its FalconPy operation ID, or by `method` and `path`. A write that a typed tool sends is refused there, with a pointer to that tool, so the typed tool's rails apply. The few writes no typed tool sends each belong to a capability or to "never" (a test enforces this). GETs outside the table are allowed; other methods outside it are refused.
+`falcon_api` calls any read operation in the generated table by its FalconPy operation ID, or by `method` and `path`; `falcon_api_write` does the same for writes, and is listed only when a capability is on. Each refuses the other's operations. A write that a typed tool sends is refused there, with a pointer to that tool, so the typed tool's rails apply. The few writes no typed tool sends each belong to a capability or to "never" (a test enforces this). GETs outside the table are allowed; other methods outside it are refused.
 
 ## Write capabilities
 
@@ -74,19 +74,19 @@ All are off by default. A disabled capability's actions are removed from the too
 
 | Flag | Unlocks |
 |---|---|
-| `--allow-triage` | `falcon_alert` update (status, assignee, comments, tags); `falcon_case` create, update, add evidence (alerts, events, users, custom), add/remove tags and access tags; `falcon_identity` triage (incident comments and state, watchlist, marks) |
-| `--allow-host-tags` | `falcon_host` add_tags, remove_tags |
-| `--allow-containment` | `falcon_host` contain, lift_containment, and containment allowlist rule create, update, delete |
-| `--allow-detection-add` | custom IOA rule and rule-group create and enable; IOC create and update; through `falcon_api`, correlation-rule create and Cloud Security suppression-rule delete |
-| `--allow-detection-remove` | exclusions of every type (create, update, delete); custom IOA disable and delete; allow-listing and deleting IOCs; quarantine release/unrelease; `falcon_host` suppress_detections, unsuppress_detections; through `falcon_api`, correlation-rule update/delete, suppression-rule create and SaaS Security check dismissal; `falcon_identity` tune (entity classification, authorizers, associations, linked accounts, traffic-inspection exclusions) |
-| `--allow-fleet-config` | policies of every type (create, update, delete, perform, set_precedence); host groups (create, update, delete, add/remove hosts); firewall rule groups; `falcon_patch` deployments (create, update, delete, cancel runs); `falcon_identity` create_rule, delete_rules |
-| `--allow-rtr-read` | `falcon_rtr` sessions, batch sessions, listing session files, and read-only commands on live hosts: `cat`, `cd`, `env`, `eventlog list`/`view`, `filehash`, `getsid`, `ipconfig`, `ls`, `mount`, `netstat`, `ps`, `pwd`, `reg query`, `users` (Mac and Linux) |
-| `--allow-rtr-respond` | `falcon_rtr` run_responder_command on one host: `cp`, `get`, `kill`, `memdump`, `mkdir`, `mv`, `put`, `reg` delete/load/set/unload, `rm`, `umount`, `xmemdump`, `zip` |
-| `--allow-destructive` | `falcon_host` hide_host, unhide_host; `falcon_quarantine` delete |
-| `--allow-uninstall-token` | `falcon_host` reveal_uninstall_token: one host's uninstall (maintenance) token, confirmed by hostname, with the reason as Falcon's audit message. The bulk maintenance token is never revealed |
-| `--allow-scans` | `falcon_ods` create_scan, schedule_scan, cancel_scans, delete_scheduled_scans. A scan with `quarantine` true quarantines what it finds |
-| `--allow-it-automation` | `falcon_patch` run_task, run_live_query, cancel_task_execution: Falcon for IT scripts and osquery run on every host the target matches |
-| `--allow-workflows` | `falcon_workflow` execute, import, update, enable, disable, delete; `falcon_report` launch and NGSIEM scheduled report create, update, delete; through `falcon_api`, invoking an AgentWorks agent |
+| `--allow-triage` | `falcon_alert_write` update (status, assignee, comments, tags); `falcon_case_write` create, update, add evidence (alerts, events, users, custom), add/remove tags and access tags; `falcon_identity_write` triage (incident comments and state, watchlist, marks) |
+| `--allow-host-tags` | `falcon_host_write` add_tags, remove_tags |
+| `--allow-containment` | `falcon_host_write` contain, lift_containment, and containment allowlist rule create, update, delete |
+| `--allow-detection-add` | custom IOA rule and rule-group create and enable; IOC create and update; through `falcon_api_write`, correlation-rule create and Cloud Security suppression-rule delete |
+| `--allow-detection-remove` | exclusions of every type (create, update, delete); custom IOA disable and delete; allow-listing and deleting IOCs; quarantine release/unrelease; `falcon_host_write` suppress_detections, unsuppress_detections; through `falcon_api_write`, correlation-rule update/delete, suppression-rule create and SaaS Security check dismissal; `falcon_identity_write` tune (entity classification, authorizers, associations, linked accounts, traffic-inspection exclusions) |
+| `--allow-fleet-config` | policies of every type (create, update, delete, perform, set_precedence); host groups (create, update, delete, add/remove hosts); firewall rule groups; `falcon_patch_write` deployments (create, update, delete, cancel runs); `falcon_identity_write` create_rule, delete_rules |
+| `--allow-rtr-read` | `falcon_rtr_write` sessions, batch sessions, listing session files, and read-only commands on live hosts: `cat`, `cd`, `env`, `eventlog list`/`view`, `filehash`, `getsid`, `ipconfig`, `ls`, `mount`, `netstat`, `ps`, `pwd`, `reg query`, `users` (Mac and Linux) |
+| `--allow-rtr-respond` | `falcon_rtr_write` run_responder_command on one host: `cp`, `get`, `kill`, `memdump`, `mkdir`, `mv`, `put`, `reg` delete/load/set/unload, `rm`, `umount`, `xmemdump`, `zip` |
+| `--allow-destructive` | `falcon_host_write` hide_host, unhide_host; `falcon_quarantine_write` delete |
+| `--allow-uninstall-token` | `falcon_host_write` reveal_uninstall_token: one host's uninstall (maintenance) token, confirmed by hostname, with the reason as Falcon's audit message. The bulk maintenance token is never revealed |
+| `--allow-scans` | `falcon_ods_write` create_scan, schedule_scan, cancel_scans, delete_scheduled_scans. A scan with `quarantine` true quarantines what it finds |
+| `--allow-it-automation` | `falcon_patch_write` run_task, run_live_query, cancel_task_execution: Falcon for IT scripts and osquery run on every host the target matches |
+| `--allow-workflows` | `falcon_workflow_write` execute, import, update, enable, disable, delete; `falcon_report_write` launch and NGSIEM scheduled report create, update, delete; through `falcon_api_write`, invoking an AgentWorks agent |
 
 **Write safety:**
 - Every write requires `reason`. It goes to the audit log (with the tool, action, capability, target ids and Falcon's trace ID) before the call is sent and again with the outcome. Where Falcon has a comment or note field, the reason goes there too: alert comments, the note on containment and detection suppression, and the comment on quarantine, custom IOA, IOC, exclusion and firewall rule-group writes. Elsewhere (RTR, cases, workflow and report runs) it is audit-logged only.
@@ -334,6 +334,8 @@ Scopes the server uses that are not in that list; find them by name:
 | `http.authTokenFile` | none | required for a non-loopback `addr` |
 | `logLevel` | `info` | |
 | `extraArgs` | `[ ]` | e.g. `--request-timeout`; never put a secret here |
+| `claudeCode.permissions` | `true` | with `enable`, installs `/etc/claude-code/managed-settings.d/falcon-mcp.json`: Claude Code allows the read tools without a prompt and asks before every `*_write` tool |
+| `claudeCode.serverName` | `falcon` | the name the server was added to Claude Code under; the rules match `mcp__<name>__*` |
 
 `overlays.default` provides `pkgs.falcon-mcp`.
 
@@ -355,6 +357,8 @@ claude mcp add falcon -e FALCON_CLIENT_ID=<id> \
 ```
 
 Add flags after `falcon-mcp`, e.g. `-- falcon-mcp --allow-triage --tool-groups respond,hosts`.
+
+Every write is in a `*_write` tool, so the permission rules `allow: ["mcp__falcon__*"]` and `ask: ["mcp__falcon__*_write"]` let reads run without a prompt and put each write in front of you. The NixOS module installs them by default (`claudeCode.permissions`).
 
 ## Compared with other Falcon MCP servers
 

@@ -110,6 +110,8 @@ func (d Deps) status(ctx context.Context) (*mcp.CallToolResult, any, error) {
 	out.Capabilities = d.Config.Enabled()
 	if out.Capabilities == nil {
 		out.Capabilities = []string{}
+	} else {
+		out.Tools["falcon_api_write"] = []string{}
 	}
 	for u := range d.guides() {
 		out.Guides = append(out.Guides, strings.TrimPrefix(u, "falcon://"))

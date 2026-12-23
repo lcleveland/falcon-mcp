@@ -82,7 +82,7 @@ var respondTools = []Tool{
 	{Name: "falcon_rtr", Group: "respond", Title: "Real Time Response", Guides: []string{"falcon://rtr/workflows/investigation-guide"},
 		Description: "Real Time Response sessions and their audit trail, and, when the operator allows, read-only commands on hosts (rtr-read) " +
 			"and active-responder commands on one host at a time (rtr-respond). RTR admin, runscript and library uploads are never available. " +
-			"RTR has no comment fields: the reason is audit-logged only. Commands run asynchronously: poll the status action with the cloud_request_id they return.",
+			"RTR has no comment fields: the reason is audit-logged only. Commands run asynchronously: poll falcon_rtr check_command_status or check_responder_status with the cloud_request_id they return.",
 		Actions: []Action{
 			{Name: "search_sessions", Help: "RTR sessions matching filter.", Kind: Search,
 				Op: "RTR_ListAllSessions", Hydrate: "RTR_ListSessions", IDs: "body:ids", Brief: sessionBrief,

@@ -35,9 +35,8 @@ func Register(s *mcp.Server, d Deps) (int, func()) {
 	d.jobs = newJobs(d.Client, d.Log)
 	d.writes = newWriteJobs()
 	registerStatus(s, d)
-	registerAPI(s, d)
+	n := 1 + registerAPI(s, d)
 	registerGuides(s, d)
-	n := 2
 	for _, t := range Tools() {
 		if as := d.actions(t); len(as) > 0 {
 			must(t.Name, registerTool(s, d, t, as))

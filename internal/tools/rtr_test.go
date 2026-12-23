@@ -31,15 +31,15 @@ func TestRTRAllowlists(t *testing.T) {
 	f := rtrFake()
 	call, logs := writeSession(t, []string{"rtr-read", "rtr-respond"}, 0, f)
 	run := func(command string) (bool, string) {
-		_, isErr, text := call("falcon_rtr", map[string]any{"action": "run_command", "id": "s-1", "command": command, "reason": "triage"})
+		_, isErr, text := call("falcon_rtr_write", map[string]any{"action": "run_command", "id": "s-1", "command": command, "reason": "triage"})
 		return isErr, text
 	}
 	respond := func(command string) (bool, string) {
-		_, isErr, text := call("falcon_rtr", map[string]any{"action": "run_responder_command", "id": "aid-1", "confirm": "WS-0001", "command": command, "reason": "contain"})
+		_, isErr, text := call("falcon_rtr_write", map[string]any{"action": "run_responder_command", "id": "aid-1", "confirm": "WS-0001", "command": command, "reason": "contain"})
 		return isErr, text
 	}
 	batch := func(command string) (bool, string) {
-		_, isErr, text := call("falcon_rtr", map[string]any{"action": "run_batch_command", "id": "b-1", "command": command, "reason": "hunt"})
+		_, isErr, text := call("falcon_rtr_write", map[string]any{"action": "run_batch_command", "id": "b-1", "command": command, "reason": "hunt"})
 		return isErr, text
 	}
 
@@ -95,14 +95,14 @@ func TestRTRRespondOneHost(t *testing.T) {
 		{"ids": []string{"aid-1", "aid-2"}, "confirm": "WS-0001"},
 	} {
 		args["action"], args["command"], args["reason"] = "run_responder_command", "kill 4", "r"
-		if _, isErr, _ := call("falcon_rtr", args); !isErr {
+		if _, isErr, _ := call("falcon_rtr_write", args); !isErr {
 			t.Errorf("%v accepted", args)
 		}
 	}
 	if w := f.writes(); len(w) != 0 {
 		t.Fatalf("sent %+v", w)
 	}
-	if _, isErr, text := call("falcon_rtr", map[string]any{"action": "run_responder_command", "id": "aid-1", "confirm": "WS-0001", "command": `rm C:\evil.exe`, "reason": "malware"}); isErr {
+	if _, isErr, text := call("falcon_rtr_write", map[string]any{"action": "run_responder_command", "id": "aid-1", "confirm": "WS-0001", "command": `rm C:\evil.exe`, "reason": "malware"}); isErr {
 		t.Fatal(text)
 	}
 	w := f.writes()
@@ -130,13 +130,13 @@ func TestRTRBatchMaxBulk(t *testing.T) {
 		"POST " + rtrBatchCmd: {201, `{"combined":{"resources":{"aid-1":{"aid":"aid-1","stdout":"x"}}}}`},
 	}}
 	call, _ := writeSession(t, []string{"rtr-read"}, 2, f)
-	if _, isErr, _ := call("falcon_rtr", map[string]any{"action": "init_batch", "ids": []string{"a", "b", "c"}, "reason": "hunt"}); !isErr {
+	if _, isErr, _ := call("falcon_rtr_write", map[string]any{"action": "init_batch", "ids": []string{"a", "b", "c"}, "reason": "hunt"}); !isErr {
 		t.Error("3 hosts with --max-bulk 2 accepted")
 	}
 	if w := f.writes(); len(w) != 0 {
 		t.Fatalf("sent %+v", w)
 	}
-	out, isErr, text := call("falcon_rtr", map[string]any{"action": "init_batch", "ids": []string{"aid-1", "aid-2"}, "reason": "hunt"})
+	out, isErr, text := call("falcon_rtr_write", map[string]any{"action": "init_batch", "ids": []string{"aid-1", "aid-2"}, "reason": "hunt"})
 	if isErr {
 		t.Fatal(text)
 	}
@@ -147,7 +147,7 @@ func TestRTRBatchMaxBulk(t *testing.T) {
 	if out["batch_id"] != "b-7" || len(res) != 2 || res["aid-2"].(map[string]any)["session_id"] != "s-2" {
 		t.Errorf("out = %v", out)
 	}
-	out, _, _ = call("falcon_rtr", map[string]any{"action": "run_batch_command", "id": "b-7", "command": "ps", "reason": "hunt"})
+	out, _, _ = call("falcon_rtr_write", map[string]any{"action": "run_batch_command", "id": "b-7", "command": "ps", "reason": "hunt"})
 	if res, _ := out["results"].(map[string]any); len(res) != 1 || res["aid-1"].(map[string]any)["stdout"] != "x" {
 		t.Errorf("batch command out = %v", out)
 	}
@@ -166,7 +166,7 @@ func TestRTRCommandsNotRetried(t *testing.T) {
 		case rtrBatchCmd:
 			args["action"] = "run_batch_command"
 		}
-		if _, isErr, _ := call("falcon_rtr", args); !isErr {
+		if _, isErr, _ := call("falcon_rtr_write", args); !isErr {
 			t.Errorf("%s: no error", path)
 		}
 		n := 0
@@ -201,7 +201,8 @@ func TestRTRHiddenWithoutCapability(t *testing.T) {
 		for _, a := range c.allow {
 			cfg.Allow[a] = true
 		}
-		b, _ := json.Marshal(listTools(t, sessionWith(t, cfg, nil, http.StatusCreated, (&fakeWrites{}).ServeHTTP))["falcon_rtr"].InputSchema)
+		tl := listTools(t, sessionWith(t, cfg, nil, http.StatusCreated, (&fakeWrites{}).ServeHTTP))
+		b, _ := json.Marshal([]any{tl["falcon_rtr"].InputSchema, tl["falcon_rtr_write"]})
 		for _, a := range c.hidden {
 			if strings.Contains(string(b), `"`+a+`"`) {
 				t.Errorf("%v: %s shown", c.allow, a)
@@ -215,7 +216,7 @@ func TestRTRSessionBrief(t *testing.T) {
 	f := rtrFake()
 	f.replies["POST "+rtrSessions] = reply{201, `{"resources":[{"session_id":"s-9","pwd":"C:\\","scripts":[{"command":"ls"}]}]}`}
 	call, _ := writeSession(t, []string{"rtr-read"}, 0, f)
-	out, isErr, text := call("falcon_rtr", map[string]any{"action": "init_session", "id": "aid-1", "reason": "triage"})
+	out, isErr, text := call("falcon_rtr_write", map[string]any{"action": "init_session", "id": "aid-1", "reason": "triage"})
 	if isErr {
 		t.Fatal(text)
 	}
@@ -224,7 +225,7 @@ func TestRTRSessionBrief(t *testing.T) {
 		t.Errorf("session = %v", s)
 	}
 	if isErr, text := func() (bool, string) {
-		_, isErr, text := call("falcon_rtr", map[string]any{"action": "run_command", "id": "s-9", "command": "mount", "reason": "triage"})
+		_, isErr, text := call("falcon_rtr_write", map[string]any{"action": "run_command", "id": "s-9", "command": "mount", "reason": "triage"})
 		return isErr, text
 	}(); isErr {
 		t.Errorf("mount refused: %s", text)

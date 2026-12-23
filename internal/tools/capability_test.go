@@ -103,17 +103,17 @@ func TestElicitConfirmsHostWrites(t *testing.T) {
 			}
 		}
 		cs := sessionLog(t, cfg, nil, http.StatusCreated, r.ServeHTTP, nil, opts)
-		_, isErr, text := callTool(t, cs, "falcon_patch", run)
+		_, isErr, text := callTool(t, cs, "falcon_patch_write", run)
 		if sent := len(r.requests()) > 0; sent != c.sent || isErr == c.sent {
 			t.Errorf("%q: sent %v, error %v: %s", c.answer, sent, isErr, text)
 		}
-		if c.answer != "" && (!strings.Contains(asked, "falcon_patch run_task") || !strings.Contains(asked, "patch audit")) {
+		if c.answer != "" && (!strings.Contains(asked, "falcon_patch_write run_task") || !strings.Contains(asked, "patch audit")) {
 			t.Errorf("%q: asked %q", c.answer, asked)
 		}
 		// scans is not in askFirst: no question.
 		asked = ""
 		r.replies["POST /ods/entities/scans/v1"] = `{"resources":[{"id":"s1"}]}`
-		callTool(t, cs, "falcon_ods", map[string]any{"action": "create_scan", "reason": "x", "body": map[string]any{"hosts": []string{"h"}}})
+		callTool(t, cs, "falcon_ods_write", map[string]any{"action": "create_scan", "reason": "x", "body": map[string]any{"hosts": []string{"h"}}})
 		if asked != "" {
 			t.Errorf("create_scan asked %q", asked)
 		}
@@ -128,10 +128,10 @@ func TestScanAndTaskCancelBodies(t *testing.T) {
 	}}
 	cfg := &config.Config{Allow: map[string]bool{"it-automation": true, "scans": true}, MaxBulk: 1000}
 	cs := sessionWith(t, cfg, nil, http.StatusCreated, r.ServeHTTP)
-	if _, isErr, text := callTool(t, cs, "falcon_ods", map[string]any{"action": "cancel_scans", "ids": []string{"s1"}, "reason": "x"}); isErr {
+	if _, isErr, text := callTool(t, cs, "falcon_ods_write", map[string]any{"action": "cancel_scans", "ids": []string{"s1"}, "reason": "x"}); isErr {
 		t.Fatal(text)
 	}
-	if _, isErr, text := callTool(t, cs, "falcon_patch", map[string]any{"action": "cancel_task_execution", "id": "e1", "reason": "x"}); isErr {
+	if _, isErr, text := callTool(t, cs, "falcon_patch_write", map[string]any{"action": "cancel_task_execution", "id": "e1", "reason": "x"}); isErr {
 		t.Fatal(text)
 	}
 	if rs := r.requests(); len(rs) != 2 || rs[0].Body != `{"ids":["s1"]}` || rs[1].Body != `{"task_execution_id":"e1"}` {
@@ -154,7 +154,7 @@ func TestConfirmationBoundToCall(t *testing.T) {
 	args := map[string]any{"action": "run_task", "reason": "patch audit", "body": map[string]any{"task_id": "t1", "target": "platform_name:'Linux'"}}
 	call := func(args map[string]any, state string) *mcp.CallToolResult {
 		t.Helper()
-		p := &mcp.CallToolParams{Name: "falcon_patch", Arguments: args}
+		p := &mcp.CallToolParams{Name: "falcon_patch_write", Arguments: args}
 		if state != "-" {
 			p.InputResponses = mcp.InputResponseMap{confirmID: &mcp.ElicitResult{Action: "accept"}}
 			p.RequestState = state

@@ -172,6 +172,26 @@ in
       || throw "cli-only: package not installed";
     pkgs.runCommand "falcon-mcp-cli-only" { } "touch $out";
 
+  # enable installs the Claude Code permission drop-in; serverName renames
+  # its rules, and permissions = false drops it.
+  module-claude-code =
+    let
+      etc = extra: (evalModule (base extra)).config.environment.etc;
+      file = "claude-code/managed-settings.d/falcon-mcp.json";
+      rules = name: {
+        permissions = {
+          allow = [ "mcp__${name}__*" ];
+          ask = [ "mcp__${name}__*_write" ];
+        };
+      };
+    in
+    assert builtins.fromJSON (etc { }).${file}.text == rules "falcon" || throw "claude-code: default rules";
+    assert
+      builtins.fromJSON (etc { claudeCode.serverName = "cs"; }).${file}.text == rules "cs"
+      || throw "claude-code: serverName";
+    assert !((etc { claudeCode.permissions = false; }) ? ${file}) || throw "claude-code: not dropped";
+    pkgs.runCommand "falcon-mcp-claude-code" { } "touch $out";
+
   # The module's capabilities and groups must match the binary's flags.
   module-flags-sync = pkgs.runCommand "falcon-mcp-flags-sync" { } ''
     help=$(${

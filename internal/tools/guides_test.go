@@ -82,7 +82,11 @@ var noGuide = []string{
 }
 
 func TestEveryFilterNamesAGuide(t *testing.T) {
-	cs := sessionWith(t, &config.Config{}, nil, http.StatusCreated, (&fixtures{}).ServeHTTP)
+	all := &config.Config{Allow: map[string]bool{}}
+	for _, c := range config.Capabilities {
+		all.Allow[c] = true
+	}
+	cs := sessionWith(t, all, nil, http.StatusCreated, (&fixtures{}).ServeHTTP)
 	tl := listTools(t, cs)
 	for _, tool := range Tools() {
 		for _, u := range tool.Guides {

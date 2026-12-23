@@ -176,18 +176,20 @@ let
     assert "search" not in actions.get("falcon_vulnerability", []), actions.get("falcon_vulnerability")
     assert "search_serverless" in actions["falcon_vulnerability"], actions["falcon_vulnerability"]
 
-    # Only triage is enabled: a tool loses readOnlyHint as soon as one write
-    # action is visible, so every other typed tool must stay read-only.
-    # falcon_api is writable with any capability on and names the enabled ones.
+    # Only triage is enabled: writes live in *_write tools, listed only while
+    # one of their capabilities is on, and every other tool is read-only.
     writable = sorted(n for n, t in tools.items() if not t.get("annotations", {}).get("readOnlyHint"))
-    assert writable == ["falcon_alert", "falcon_api", "falcon_case", "falcon_identity"], f"writable tools: {writable}"
-    assert "triage" in actions["falcon_identity"] and "tune" not in actions["falcon_identity"], actions["falcon_identity"]
-    assert "capability is enabled (triage)" in tools["falcon_api"]["description"], tools["falcon_api"]["description"]
-    assert "update" in actions["falcon_alert"], actions["falcon_alert"]
-    assert "contain" not in actions["falcon_host"], actions["falcon_host"]
-    # Capability-gated reads (rtr-read, rtr-respond) don't flip readOnlyHint.
+    assert writable == ["falcon_alert_write", "falcon_api_write", "falcon_case_write", "falcon_identity_write"], f"writable tools: {writable}"
+    assert sorted(n for n in tools if n.endswith("_write")) == writable, sorted(tools)
+    assert "triage" in actions["falcon_identity_write"] and "tune" not in actions["falcon_identity_write"], actions["falcon_identity_write"]
+    assert "triage" not in actions["falcon_identity"], actions["falcon_identity"]
+    assert "capability is enabled (triage)" in tools["falcon_api_write"]["description"], tools["falcon_api_write"]["description"]
+    assert "update" in actions["falcon_alert_write"] and "update" not in actions["falcon_alert"], actions
+    assert "falcon_host_write" not in tools and "contain" not in actions["falcon_host"], actions["falcon_host"]
+    # Capability-gated reads (rtr-read, rtr-respond) stay hidden without them.
     gated = {"init_session", "run_command", "list_files", "check_command_status", "check_responder_status"}
     assert not gated & set(actions.get("falcon_rtr", [])), actions.get("falcon_rtr")
+    assert "falcon_rtr_write" not in tools, sorted(tools)
 
     status = call("falcon_status", {})
     assert status["authenticated"] and status["api_reachable"], status
@@ -199,8 +201,8 @@ let
     found = call("falcon_alert", {"action": "search", "filter": "status:'new'"})
     assert ALERT in json.dumps(found), found
 
-    call("falcon_alert", {"action": "update", "ids": [ALERT],
-                          "params": {"update_status": "closed"}, "reason": REASON})
+    call("falcon_alert_write", {"action": "update", "ids": [ALERT],
+                                "params": {"update_status": "closed"}, "reason": REASON})
     print(f"ok: {len(tools)} tools, writable {writable}")
   '';
 in
@@ -268,6 +270,7 @@ pkgs.testers.runNixOSTest {
     };
 
   testScript = ''
+    import json
     import re
 
     machine.wait_for_unit("stub-falcon.service")
@@ -276,6 +279,10 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a full MCP session: status, search, triage write"):
         print(machine.succeed("mcp-session"))
+
+    with subtest("Claude Code allows the read tools and asks before *_write ones"):
+        settings = json.loads(machine.succeed("cat /etc/claude-code/managed-settings.d/falcon-mcp.json"))
+        assert settings == {"permissions": {"allow": ["mcp__falcon__*"], "ask": ["mcp__falcon__*_write"]}}, settings
 
     with subtest("the secret reached the token endpoint and the bearer reached the API"):
         machine.succeed("grep -qxF ${clientSecret} /tmp/stub-secrets")

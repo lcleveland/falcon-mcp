@@ -12,12 +12,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lcleveland/falcon-mcp/internal/falcon"
 )
 
-// never marks a write falcon_api refuses whatever the capabilities.
+// never marks a write falcon_api_write refuses whatever the capabilities.
 const never = "never"
 
 // apiWrites classifies the table's write ops that no typed action sends.
@@ -108,30 +109,45 @@ type apiInput struct {
 	Reason     string            `json:"reason,omitempty" jsonschema:"required for writes: why, recorded in the audit log"`
 }
 
-func registerAPI(s *mcp.Server, d Deps) {
+func registerAPI(s *mcp.Server, d Deps) int {
 	rs := apiRoutes()
-	on := d.Config.Enabled()
-	desc := "Call any Falcon API operation without a dedicated tool, by FalconPy operation ID or by method and path. " +
-		"Prefer the falcon_* tools when one fits: they page, trim and hydrate; this returns Falcon's reply as is (resources, meta, errors), capped in size.\n\n" +
-		"Reads are allowed, except scopes the startup probe found missing. "
-	if len(on) > 0 {
-		desc += "Writes run only when their capability is enabled (" + strings.Join(on, ", ") + ") and require reason; " +
-			"writes a typed tool owns must go through that tool, and writes this server cannot classify are refused. Writes are never retried."
-	} else {
-		desc += "Writes are disabled by the operator."
-	}
+	schema, err := jsonschema.For[apiInput](nil)
+	must("falcon_api", err)
+	delete(schema.Properties, "reason")
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "falcon_api",
-		Title:       "Falcon API (generic)",
-		Description: desc,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: len(on) == 0, DestructiveHint: new(len(on) > 0), OpenWorldHint: new(true)},
+		Name:  "falcon_api",
+		Title: "Falcon API (generic)",
+		Description: "Call any read-only Falcon API operation without a dedicated tool, by FalconPy operation ID or by method and path. " +
+			"Prefer the falcon_* tools when one fits: they page, trim and hydrate; this returns Falcon's reply as is (resources, meta, errors), capped in size.\n\n" +
+			"Reads only, except scopes the startup probe found missing; writes go through falcon_api_write when the operator enables them.",
+		InputSchema: schema,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(true)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in apiInput) (*mcp.CallToolResult, map[string]any, error) {
-		out, err := d.api(ctx, rs, in)
+		out, err := d.api(ctx, rs, in, false)
 		return nil, out, err
 	})
+	on := d.Config.Enabled()
+	if len(on) == 0 {
+		return 1
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:  "falcon_api_write",
+		Title: "Falcon API writes (generic)",
+		Description: "Send a Falcon API write (POST, PATCH, PUT or DELETE that changes tenant state) that no dedicated tool sends, by FalconPy operation ID or by method and path; reads go through falcon_api. " +
+			"Returns Falcon's reply as is, capped in size.\n\n" +
+			"Writes run only when their capability is enabled (" + strings.Join(on, ", ") + ") and require reason; " +
+			"writes a typed tool owns must go through that tool, and writes this server cannot classify are refused. Writes are never retried.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(true)},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in apiInput) (*mcp.CallToolResult, map[string]any, error) {
+		out, err := d.api(ctx, rs, in, true)
+		return nil, out, err
+	})
+	return 2
 }
 
-func (d Deps) api(ctx context.Context, rs map[string]apiRoute, in apiInput) (map[string]any, error) {
+// api sends one falcon_api (write false) or falcon_api_write call; each
+// refuses the other's ops.
+func (d Deps) api(ctx context.Context, rs map[string]apiRoute, in apiInput, write bool) (map[string]any, error) {
 	id, op, p, err := apiOp(in)
 	if err != nil {
 		return nil, err
@@ -147,6 +163,10 @@ func (d Deps) api(ctx context.Context, rs map[string]apiRoute, in apiInput) (map
 		return nil, fmt.Errorf("%s is a write this server never exposes", id)
 	case op.Write && r.capability == "":
 		return nil, fmt.Errorf("%s is a write this server cannot classify, so it refuses it", id)
+	case op.Write && !write:
+		return nil, fmt.Errorf("%s is a write; falcon_api only reads, call falcon_api_write (listed when the operator enables writes)", id)
+	case !op.Write && write:
+		return nil, fmt.Errorf("%s is a read; call falcon_api", id)
 	case r.capability != "" && !d.Config.Allow[r.capability]:
 		return nil, fmt.Errorf("%s needs the %s capability, which the operator has disabled", id, r.capability)
 	case op.Scope != "" && !d.Probes.Allows(op.Scope):
@@ -167,7 +187,7 @@ func (d Deps) api(ctx context.Context, rs map[string]apiRoute, in apiInput) (map
 	if n := apiIDs(p); n > d.Config.MaxBulk {
 		return nil, fmt.Errorf("%d ids is more than the limit of %d per write; split it", n, d.Config.MaxBulk)
 	}
-	audit := []any{"tool", "falcon_api", "op", id, "capability", r.capability, "reason", reason}
+	audit := []any{"tool", "falcon_api_write", "op", id, "capability", r.capability, "reason", reason}
 	if len(p.Path) > 0 {
 		audit = append(audit, "path_params", p.Path)
 	}

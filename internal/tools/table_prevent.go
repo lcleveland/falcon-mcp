@@ -105,7 +105,7 @@ var preventTools = []Tool{
 			{Name: "get_rule_types", Help: "rule types with their fields and disposition ids, for building rules.", Kind: Search, NoFilter: true,
 				Op: "query_rule_types", Hydrate: "get_rule_types", Brief: []string{"id", "name", "platform", "long_desc", "disposition_map", "fields"}},
 			{Name: "get_rule_type", Help: "full rule types by id (ids).", Kind: Get, Op: "get_rule_types"},
-			{Name: "create_rule_group", Help: "create a rule group; body {name, platform (windows|mac|linux), description}. Attach it to a prevention policy (falcon_policy perform add-rule-group) for it to apply. The reason is sent as the comment.",
+			{Name: "create_rule_group", Help: "create a rule group; body {name, platform (windows|mac|linux), description}. Attach it to a prevention policy (falcon_policy_write perform add-rule-group) for it to apply. The reason is sent as the comment.",
 				Kind: Write, Capability: "detection-add", Op: "create_rule_groupMixin0", Inputs: []string{"body"}, Send: entity("", false, true)},
 			{Name: "create_rule", Help: "create a rule, disabled, in a rule group; body {rulegroup_id, name, description, ruletype_id, disposition_id, pattern_severity, field_values: [{name, label, type, values: [{label, value}]}]} (get_rule_types gives the fields). The reason is sent as the comment.",
 				Kind: Write, Capability: "detection-add", Op: "create_rule", Inputs: []string{"body"}, Send: entity("", false, true)},

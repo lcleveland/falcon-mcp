@@ -84,17 +84,28 @@ func TestAPIRefusals(t *testing.T) {
 		{map[string]any{"op": "NoSuchOp", "reason": "x"}, "not in the op table"},
 		{map[string]any{"method": "POST", "path": "/devices/entities/devices-actions/v9", "reason": "x"}, "cannot classify"},
 		{map[string]any{"method": "DELETE", "path": "/anything/v1", "reason": "x"}, "cannot classify"},
-		{map[string]any{"op": "PerformActionV2", "reason": "x"}, "falcon_host"},
-		{map[string]any{"method": "PATCH", "path": "/alerts/entities/alerts/v3", "reason": "x"}, "falcon_alert"},
+		{map[string]any{"op": "PerformActionV2", "reason": "x"}, "falcon_host_write"},
+		{map[string]any{"method": "PATCH", "path": "/alerts/entities/alerts/v3", "reason": "x"}, "falcon_alert_write"},
 		{map[string]any{"op": "post_graphql", "body": map[string]any{"query": "mutation { x }"}}, "falcon_identity"},
 		{map[string]any{"op": "entities_rules_post_v1", "body": map[string]any{}}, "reason is required"},
 		{map[string]any{"method": "GET", "path": "/devices/../oauth2/token"}, "path must be"},
 		{map[string]any{"method": "GET", "path": "/devices/queries/devices/v1?filter=x"}, "path must be"},
 		{map[string]any{"op": "QueryDevicesByFilter", "path": "/devices/queries/devices/v1"}, "op, or method and path"},
 	} {
-		if _, isErr, text := call("falcon_api", c.args); !isErr || !strings.Contains(text, c.want) {
+		tool := "falcon_api"
+		if c.args["reason"] != nil || c.args["op"] == "entities_rules_post_v1" {
+			tool = "falcon_api_write"
+		}
+		if _, isErr, text := call(tool, c.args); !isErr || !strings.Contains(text, c.want) {
 			t.Errorf("%v: %v %s, want %q", c.args, isErr, text, c.want)
 		}
+	}
+	// Each generic tool refuses the other's ops.
+	if _, isErr, text := call("falcon_api", map[string]any{"op": "entities_rules_post_v1", "body": map[string]any{}}); !isErr || !strings.Contains(text, "call falcon_api_write") {
+		t.Errorf("write on falcon_api: %v %s", isErr, text)
+	}
+	if _, isErr, text := call("falcon_api_write", map[string]any{"op": "QueryDevicesByFilter", "reason": "x"}); !isErr || !strings.Contains(text, "call falcon_api") {
+		t.Errorf("read on falcon_api_write: %v %s", isErr, text)
 	}
 	if w := f.writes(); len(w) != 0 {
 		t.Errorf("writes sent: %v", w)
@@ -104,7 +115,7 @@ func TestAPIRefusals(t *testing.T) {
 func TestAPIWriteNeedsCapability(t *testing.T) {
 	f := &fakeWrites{}
 	call, _ := writeSession(t, []string{"triage"}, 0, f)
-	_, isErr, text := call("falcon_api", map[string]any{"op": "entities_rules_post_v1", "reason": "x", "body": map[string]any{"name": "r"}})
+	_, isErr, text := call("falcon_api_write", map[string]any{"op": "entities_rules_post_v1", "reason": "x", "body": map[string]any{"name": "r"}})
 	if !isErr || !strings.Contains(text, "detection-add") {
 		t.Errorf("%v %s", isErr, text)
 	}
@@ -126,7 +137,7 @@ func TestAPIWriteNeedsCapability(t *testing.T) {
 func TestAPIWriteBulkCap(t *testing.T) {
 	f := &fakeWrites{}
 	call, _ := writeSession(t, []string{"detection-add"}, 2, f)
-	_, isErr, text := call("falcon_api", map[string]any{"op": "DeleteSuppressionRules", "reason": "x", "query": map[string]any{"ids": []any{"a", "b", "c"}}})
+	_, isErr, text := call("falcon_api_write", map[string]any{"op": "DeleteSuppressionRules", "reason": "x", "query": map[string]any{"ids": []any{"a", "b", "c"}}})
 	if !isErr || !strings.Contains(text, "limit of 2") {
 		t.Errorf("%v %s", isErr, text)
 	}
@@ -140,7 +151,7 @@ func TestAPIWrite(t *testing.T) {
 		"POST /correlation-rules/entities/rules/v1": {http.StatusInternalServerError, `{"errors":[{"message":"boom"}]}`},
 	}}
 	call, logs := writeSession(t, []string{"detection-add"}, 0, f)
-	_, isErr, text := call("falcon_api", map[string]any{"method": "post", "path": "/correlation-rules/entities/rules/v1",
+	_, isErr, text := call("falcon_api_write", map[string]any{"method": "post", "path": "/correlation-rules/entities/rules/v1",
 		"reason": "new rule for ticket 7", "body": map[string]any{"name": "r"}, "query": map[string]any{"x": []any{"a", 2.0}}})
 	if !isErr || !strings.Contains(text, "HTTP 500") {
 		t.Fatalf("%v %s", isErr, text)
@@ -152,7 +163,7 @@ func TestAPIWrite(t *testing.T) {
 	if w[0].Body != `{"name":"r"}` || w[0].Query != "x=a&x=2" {
 		t.Errorf("sent %+v", w[0])
 	}
-	for _, s := range []string{`"tool":"falcon_api"`, `"op":"entities_rules_post_v1"`, `"capability":"detection-add"`, `"reason":"new rule for ticket 7"`, `"body":{"name":"r"}`, "falcon write failed"} {
+	for _, s := range []string{`"tool":"falcon_api_write"`, `"op":"entities_rules_post_v1"`, `"capability":"detection-add"`, `"reason":"new rule for ticket 7"`, `"body":{"name":"r"}`, "falcon write failed"} {
 		if !strings.Contains(logs.String(), s) {
 			t.Errorf("audit log lacks %s:\n%s", s, logs)
 		}

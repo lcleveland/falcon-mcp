@@ -103,19 +103,26 @@ func TestDisabledCapabilityIsHiddenAndRefused(t *testing.T) {
 		t.Errorf("falcon_alert with triage off: actions %v, reason %v", acts, props["reason"])
 	}
 	if !tl["falcon_alert"].Annotations.ReadOnlyHint {
-		t.Error("falcon_alert with no writes should be read-only")
+		t.Error("falcon_alert should be read-only")
+	}
+	if tl["falcon_alert_write"] != nil {
+		t.Error("falcon_alert_write listed with triage off")
 	}
 	acts, props = schema("falcon_host")
-	if slices.Contains(acts, "contain") || !slices.Contains(acts, "add_tags") || props["reason"] == nil {
-		t.Errorf("falcon_host with host-tags on, containment off: actions %v", acts)
+	if slices.Contains(acts, "add_tags") || props["reason"] != nil || !tl["falcon_host"].Annotations.ReadOnlyHint {
+		t.Errorf("falcon_host should hold only reads: actions %v", acts)
 	}
-	if tl["falcon_host"].Annotations.ReadOnlyHint {
-		t.Error("falcon_host with a write shown is not read-only")
+	acts, props = schema("falcon_host_write")
+	if slices.Contains(acts, "contain") || !slices.Contains(acts, "add_tags") || props["reason"] == nil {
+		t.Errorf("falcon_host_write with host-tags on, containment off: actions %v", acts)
+	}
+	if tl["falcon_host_write"].Annotations.ReadOnlyHint {
+		t.Error("falcon_host_write is not read-only")
 	}
 
-	for _, c := range []struct{ tool, action string }{{"falcon_alert", "update"}, {"falcon_host", "contain"}} {
+	for _, c := range []struct{ tool, action string }{{"falcon_alert", "update"}, {"falcon_host", "contain"}, {"falcon_host", "add_tags"}, {"falcon_host_write", "contain"}} {
 		if _, isErr, text := callTool(t, cs, c.tool, map[string]any{"action": c.action, "ids": []string{"x"}, "id": "x", "reason": "r", "confirm": "h"}); !isErr {
-			t.Errorf("%s %s with its capability off: %s", c.tool, c.action, text)
+			t.Errorf("%s %s refused: %s", c.tool, c.action, text)
 		}
 	}
 	if out, _, _ := callTool(t, cs, "falcon_status", nil); fmt.Sprint(out["capabilities"]) != "[host-tags]" {
@@ -137,12 +144,12 @@ func TestWriteNeedsReasonAndForwardsIt(t *testing.T) {
 	}}
 	call, logs := writeSession(t, []string{"triage"}, 0, f)
 
-	_, isErr, text := call("falcon_alert", map[string]any{"action": "update", "ids": []string{"a:1"}, "params": map[string]any{"update_status": "closed"}, "reason": "  "})
+	_, isErr, text := call("falcon_alert_write", map[string]any{"action": "update", "ids": []string{"a:1"}, "params": map[string]any{"update_status": "closed"}, "reason": "  "})
 	if !isErr || !strings.Contains(text, "reason") || len(f.writes()) != 0 {
 		t.Fatalf("blank reason: %v %s, sent %+v", isErr, text, f.writes())
 	}
 
-	out, isErr, text := call("falcon_alert", map[string]any{"action": "update", "ids": []string{"a:1", "a:2"},
+	out, isErr, text := call("falcon_alert_write", map[string]any{"action": "update", "ids": []string{"a:1", "a:2"},
 		"params": map[string]any{"update_status": "closed", "add_tag": []any{"false_positive", "fp-2"}}, "reason": "benign admin script"})
 	if isErr {
 		t.Fatal(text)
@@ -167,7 +174,7 @@ func TestWriteNeedsReasonAndForwardsIt(t *testing.T) {
 	if out["trace_id"] != "trace-77" {
 		t.Errorf("out = %v", out)
 	}
-	for _, want := range []string{`"msg":"falcon write"`, `"tool":"falcon_alert"`, `"action":"update"`, `"reason":"benign admin script"`, `"trace_id":"trace-77"`, `"a:2"`} {
+	for _, want := range []string{`"msg":"falcon write"`, `"tool":"falcon_alert_write"`, `"action":"update"`, `"reason":"benign admin script"`, `"trace_id":"trace-77"`, `"a:2"`} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("audit log lacks %s: %s", want, logs)
 		}
@@ -175,20 +182,20 @@ func TestWriteNeedsReasonAndForwardsIt(t *testing.T) {
 
 	// A comment the caller gives carries the reason too.
 	f.reset()
-	call("falcon_alert", map[string]any{"action": "update", "ids": []string{"a:1"}, "params": map[string]any{"append_comment": "seen on 3 hosts"}, "reason": "triage"})
+	call("falcon_alert_write", map[string]any{"action": "update", "ids": []string{"a:1"}, "params": map[string]any{"append_comment": "seen on 3 hosts"}, "reason": "triage"})
 	if w := f.writes(); len(w) != 1 || !strings.Contains(w[0].Body, `"value":"seen on 3 hosts\n\nReason: triage"`) || strings.Count(w[0].Body, "append_comment") != 1 {
 		t.Errorf("writes = %+v", w)
 	}
 
 	// Several comments and the reason go as one.
 	f.reset()
-	call("falcon_alert", map[string]any{"action": "update", "ids": []string{"a:1"}, "params": map[string]any{"append_comment": []any{"one", "two"}}, "reason": "r"})
+	call("falcon_alert_write", map[string]any{"action": "update", "ids": []string{"a:1"}, "params": map[string]any{"append_comment": []any{"one", "two"}}, "reason": "r"})
 	if w := f.writes(); len(w) != 1 || !strings.Contains(w[0].Body, `"value":"one\n\ntwo\n\nReason: r"`) || strings.Count(w[0].Body, "append_comment") != 1 {
 		t.Errorf("writes = %+v", w)
 	}
 
 	// Parameters outside triage are refused.
-	if _, isErr, _ := call("falcon_alert", map[string]any{"action": "update", "ids": []string{"a:1"}, "params": map[string]any{"detection_suppress": "true"}, "reason": "r"}); !isErr {
+	if _, isErr, _ := call("falcon_alert_write", map[string]any{"action": "update", "ids": []string{"a:1"}, "params": map[string]any{"detection_suppress": "true"}, "reason": "r"}); !isErr {
 		t.Error("detection_suppress accepted")
 	}
 }
@@ -198,7 +205,7 @@ func TestContainmentNote(t *testing.T) {
 		"POST /devices/entities/devices/v2": {200, `{"resources":[{"device_id":"aid-1","hostname":"WS-0001"}]}`},
 	}}
 	call, logs := writeSession(t, []string{"containment"}, 0, f)
-	if _, isErr, text := call("falcon_host", map[string]any{"action": "contain", "id": "aid-1", "confirm": "WS-0001", "reason": "active ransomware"}); isErr {
+	if _, isErr, text := call("falcon_host_write", map[string]any{"action": "contain", "id": "aid-1", "confirm": "WS-0001", "reason": "active ransomware"}); isErr {
 		t.Fatal(text)
 	}
 	w := f.writes()
@@ -220,18 +227,18 @@ func TestConfirmHostname(t *testing.T) {
 		{"action": "lift_containment", "id": "aid-1", "reason": "clean"},
 		{"action": "lift_containment", "id": "aid-1", "confirm": "WS-0002", "reason": "clean"},
 	} {
-		_, isErr, text := call("falcon_host", args)
+		_, isErr, text := call("falcon_host_write", args)
 		if !isErr || !strings.Contains(text, "WS-0001") {
 			t.Errorf("%v: %v %s", args, isErr, text)
 		}
 	}
-	if _, isErr, _ := call("falcon_host", map[string]any{"action": "lift_containment", "ids": []string{"aid-1", "aid-2"}, "confirm": "WS-0001", "reason": "clean"}); !isErr {
+	if _, isErr, _ := call("falcon_host_write", map[string]any{"action": "lift_containment", "ids": []string{"aid-1", "aid-2"}, "confirm": "WS-0001", "reason": "clean"}); !isErr {
 		t.Error("two hosts accepted")
 	}
 	if w := f.writes(); len(w) != 0 {
 		t.Errorf("sent %+v", w)
 	}
-	if _, isErr, text := call("falcon_host", map[string]any{"action": "lift_containment", "id": "aid-1", "confirm": "WS-0001", "reason": "clean"}); isErr {
+	if _, isErr, text := call("falcon_host_write", map[string]any{"action": "lift_containment", "id": "aid-1", "confirm": "WS-0001", "reason": "clean"}); isErr {
 		t.Fatal(text)
 	}
 	if w := f.writes(); len(w) != 1 || query(t, w[0].Query).Get("action_name") != "lift_containment" {
@@ -249,20 +256,20 @@ func TestMaxBulkAndClamp(t *testing.T) {
 		}
 		return s
 	}
-	if _, isErr, text := call("falcon_host", map[string]any{"action": "add_tags", "ids": ids(4), "tags": []string{"t"}, "reason": "r"}); !isErr || !strings.Contains(text, "3") {
+	if _, isErr, text := call("falcon_host_write", map[string]any{"action": "add_tags", "ids": ids(4), "tags": []string{"t"}, "reason": "r"}); !isErr || !strings.Contains(text, "3") {
 		t.Errorf("4 ids over --max-bulk 3: %v %s", isErr, text)
 	}
 	tags := make([]string, 51)
 	for i := range tags {
 		tags[i] = "t" + string(rune('a'+i))
 	}
-	if _, isErr, text := call("falcon_host", map[string]any{"action": "add_tags", "ids": ids(1), "tags": tags, "reason": "r"}); !isErr || !strings.Contains(text, "50") {
+	if _, isErr, text := call("falcon_host_write", map[string]any{"action": "add_tags", "ids": ids(1), "tags": tags, "reason": "r"}); !isErr || !strings.Contains(text, "50") {
 		t.Errorf("51 tags: %v %s", isErr, text)
 	}
 	if w := f.writes(); len(w) != 0 {
 		t.Errorf("sent %+v", w)
 	}
-	if _, isErr, text := call("falcon_host", map[string]any{"action": "add_tags", "ids": ids(3), "tags": []string{"web", "FalconGroupingTags/db", "falcongroupingtags/x"}, "reason": "r"}); isErr {
+	if _, isErr, text := call("falcon_host_write", map[string]any{"action": "add_tags", "ids": ids(3), "tags": []string{"web", "FalconGroupingTags/db", "falcongroupingtags/x"}, "reason": "r"}); isErr {
 		t.Fatal(text)
 	}
 	if w := f.writes(); len(w) != 1 || w[0].Body != `{"action":"add","device_ids":["xa","xb","xc"],"tags":["FalconGroupingTags/web","FalconGroupingTags/db","FalconGroupingTags/x"]}` {
@@ -283,12 +290,12 @@ func TestFilterWriteResolvesCountsAndConfirms(t *testing.T) {
 	call, _ := writeSession(t, []string{"triage"}, 3, f)
 	args := map[string]any{"action": "update", "filter": "status:'new'", "params": map[string]any{"update_status": "in_progress"}, "reason": "r"}
 
-	_, isErr, text := call("falcon_alert", args)
+	_, isErr, text := call("falcon_alert_write", args)
 	if !isErr || !strings.Contains(text, "confirm") || !strings.Contains(text, "2") {
 		t.Errorf("no confirm: %v %s", isErr, text)
 	}
 	args["confirm"] = "3"
-	if _, isErr, _ := call("falcon_alert", args); !isErr {
+	if _, isErr, _ := call("falcon_alert_write", args); !isErr {
 		t.Error("wrong count accepted")
 	}
 	if w := f.writes(); len(w) != 0 {
@@ -298,7 +305,7 @@ func TestFilterWriteResolvesCountsAndConfirms(t *testing.T) {
 		t.Errorf("resolve query = %s", f.seen[0].Query)
 	}
 	args["confirm"] = "2"
-	if _, isErr, text := call("falcon_alert", args); isErr {
+	if _, isErr, text := call("falcon_alert_write", args); isErr {
 		t.Fatal(text)
 	}
 	if w := f.writes(); len(w) != 1 || !strings.Contains(w[0].Body, `"composite_ids":["a:1","a:2"]`) {
@@ -308,10 +315,10 @@ func TestFilterWriteResolvesCountsAndConfirms(t *testing.T) {
 	// Over --max-bulk: refused whatever confirm says.
 	f.replies["GET /alerts/queries/alerts/v2"] = reply{200, `{"meta":{"pagination":{"total":4}},"resources":["a:1","a:2","a:3","a:4"]}`}
 	args["confirm"] = "4"
-	if _, isErr, text := call("falcon_alert", args); !isErr || !strings.Contains(text, "4") {
+	if _, isErr, text := call("falcon_alert_write", args); !isErr || !strings.Contains(text, "4") {
 		t.Errorf("over cap: %v %s", isErr, text)
 	}
-	if _, isErr, _ := call("falcon_alert", map[string]any{"action": "update", "filter": "x", "ids": []string{"a:1"}, "params": map[string]any{"update_status": "closed"}, "reason": "r"}); !isErr {
+	if _, isErr, _ := call("falcon_alert_write", map[string]any{"action": "update", "filter": "x", "ids": []string{"a:1"}, "params": map[string]any{"update_status": "closed"}, "reason": "r"}); !isErr {
 		t.Error("ids and filter together accepted")
 	}
 }
@@ -322,7 +329,7 @@ func TestWritesAreNotRetried(t *testing.T) {
 			"PATCH /devices/entities/devices/tags/v1": {status, `{"errors":[{"code":1,"message":"busy"}]}`},
 		}}
 		call, logs := writeSession(t, []string{"host-tags"}, 0, f)
-		if _, isErr, _ := call("falcon_host", map[string]any{"action": "remove_tags", "ids": []string{"aid-1"}, "tags": []string{"t"}, "reason": "r"}); !isErr {
+		if _, isErr, _ := call("falcon_host_write", map[string]any{"action": "remove_tags", "ids": []string{"aid-1"}, "tags": []string{"t"}, "reason": "r"}); !isErr {
 			t.Errorf("%d: no error", status)
 		}
 		if w := f.writes(); len(w) != 1 {
@@ -354,7 +361,7 @@ func TestCaseWrites(t *testing.T) {
 	} {
 		f.reset()
 		c.args["reason"] = "r"
-		if _, isErr, text := call("falcon_case", c.args); isErr {
+		if _, isErr, text := call("falcon_case_write", c.args); isErr {
 			t.Errorf("%v: %s", c.args, text)
 			continue
 		}
@@ -366,12 +373,12 @@ func TestCaseWrites(t *testing.T) {
 		t.Errorf("remove_tags query = %s", f.seen[0].Query)
 	}
 	f.reset()
-	call("falcon_case", map[string]any{"action": "remove_access_tags", "id": "c1", "ids": []string{"at1"}, "reason": "r"})
+	call("falcon_case_write", map[string]any{"action": "remove_access_tags", "id": "c1", "ids": []string{"at1"}, "reason": "r"})
 	if q := query(t, f.seen[0].Query); q.Get("id") != "c1" || q.Get("access_tag_id") != "at1" {
 		t.Errorf("remove_access_tags query = %s", f.seen[0].Query)
 	}
 	f.reset()
-	if _, isErr, _ := call("falcon_case", map[string]any{"action": "add_alert_evidence", "id": "c1", "filter": "x", "reason": "r"}); !isErr || len(f.requests()) != 0 {
+	if _, isErr, _ := call("falcon_case_write", map[string]any{"action": "add_alert_evidence", "id": "c1", "filter": "x", "reason": "r"}); !isErr || len(f.requests()) != 0 {
 		t.Errorf("filter on an ids-only write: %v, sent %+v", isErr, f.requests())
 	}
 }
@@ -379,58 +386,58 @@ func TestCaseWrites(t *testing.T) {
 // Each write action is gated by exactly the capability the map gives it.
 func TestCapabilityMap(t *testing.T) {
 	want := map[string]string{
-		"falcon_alert update": "triage", "falcon_case create": "triage", "falcon_case update": "triage",
-		"falcon_case add_alert_evidence": "triage", "falcon_case add_event_evidence": "triage",
-		"falcon_case add_tags": "triage", "falcon_case remove_tags": "triage",
-		"falcon_case add_user_evidence": "triage", "falcon_case add_custom_evidence": "triage",
-		"falcon_case add_access_tags": "triage", "falcon_case remove_access_tags": "triage",
-		"falcon_host create_containment_allowlist_rule": "containment", "falcon_host update_containment_allowlist_rule": "containment",
-		"falcon_host delete_containment_allowlist_rule": "containment",
-		"falcon_patch create_deployment":                "fleet-config", "falcon_patch update_deployment": "fleet-config",
-		"falcon_patch delete_deployments": "fleet-config", "falcon_patch cancel_executions": "fleet-config",
-		"falcon_report create_ngsiem_report": "workflows", "falcon_report update_ngsiem_report": "workflows",
-		"falcon_report delete_ngsiem_reports": "workflows",
-		"falcon_host add_tags":                "host-tags", "falcon_host remove_tags": "host-tags",
-		"falcon_host contain": "containment", "falcon_host lift_containment": "containment",
+		"falcon_alert_write update": "triage", "falcon_case_write create": "triage", "falcon_case_write update": "triage",
+		"falcon_case_write add_alert_evidence": "triage", "falcon_case_write add_event_evidence": "triage",
+		"falcon_case_write add_tags": "triage", "falcon_case_write remove_tags": "triage",
+		"falcon_case_write add_user_evidence": "triage", "falcon_case_write add_custom_evidence": "triage",
+		"falcon_case_write add_access_tags": "triage", "falcon_case_write remove_access_tags": "triage",
+		"falcon_host_write create_containment_allowlist_rule": "containment", "falcon_host_write update_containment_allowlist_rule": "containment",
+		"falcon_host_write delete_containment_allowlist_rule": "containment",
+		"falcon_patch_write create_deployment":                "fleet-config", "falcon_patch_write update_deployment": "fleet-config",
+		"falcon_patch_write delete_deployments": "fleet-config", "falcon_patch_write cancel_executions": "fleet-config",
+		"falcon_report_write create_ngsiem_report": "workflows", "falcon_report_write update_ngsiem_report": "workflows",
+		"falcon_report_write delete_ngsiem_reports": "workflows",
+		"falcon_host_write add_tags":                "host-tags", "falcon_host_write remove_tags": "host-tags",
+		"falcon_host_write contain": "containment", "falcon_host_write lift_containment": "containment",
 
-		"falcon_ioc create": "detection-add", "falcon_ioc update": "detection-add",
-		"falcon_custom_ioa create_rule_group": "detection-add", "falcon_custom_ioa create_rule": "detection-add",
-		"falcon_custom_ioa enable_rule_group": "detection-add", "falcon_custom_ioa enable_rules": "detection-add",
+		"falcon_ioc_write create": "detection-add", "falcon_ioc_write update": "detection-add",
+		"falcon_custom_ioa_write create_rule_group": "detection-add", "falcon_custom_ioa_write create_rule": "detection-add",
+		"falcon_custom_ioa_write enable_rule_group": "detection-add", "falcon_custom_ioa_write enable_rules": "detection-add",
 
-		"falcon_ioc create_allow": "detection-remove", "falcon_ioc update_allow": "detection-remove", "falcon_ioc delete": "detection-remove",
-		"falcon_custom_ioa disable_rule_group": "detection-remove", "falcon_custom_ioa disable_rules": "detection-remove",
-		"falcon_custom_ioa delete_rule_groups": "detection-remove", "falcon_custom_ioa delete_rules": "detection-remove",
-		"falcon_host suppress_detections": "detection-remove", "falcon_host unsuppress_detections": "detection-remove",
-		"falcon_quarantine release": "detection-remove", "falcon_quarantine unrelease": "detection-remove",
+		"falcon_ioc_write create_allow": "detection-remove", "falcon_ioc_write update_allow": "detection-remove", "falcon_ioc_write delete": "detection-remove",
+		"falcon_custom_ioa_write disable_rule_group": "detection-remove", "falcon_custom_ioa_write disable_rules": "detection-remove",
+		"falcon_custom_ioa_write delete_rule_groups": "detection-remove", "falcon_custom_ioa_write delete_rules": "detection-remove",
+		"falcon_host_write suppress_detections": "detection-remove", "falcon_host_write unsuppress_detections": "detection-remove",
+		"falcon_quarantine_write release": "detection-remove", "falcon_quarantine_write unrelease": "detection-remove",
 
-		"falcon_host_group create": "fleet-config", "falcon_host_group update": "fleet-config", "falcon_host_group delete": "fleet-config",
-		"falcon_host_group add_hosts": "fleet-config", "falcon_host_group remove_hosts": "fleet-config",
-		"falcon_firewall create_rule_group": "fleet-config", "falcon_firewall update_rule_group": "fleet-config",
-		"falcon_firewall delete_rule_groups": "fleet-config", "falcon_policy update_classes device_control": "fleet-config",
-		"falcon_identity create_rule": "fleet-config", "falcon_identity delete_rules": "fleet-config",
-		"falcon_identity triage": "triage", "falcon_identity tune": "detection-remove",
+		"falcon_host_group_write create": "fleet-config", "falcon_host_group_write update": "fleet-config", "falcon_host_group_write delete": "fleet-config",
+		"falcon_host_group_write add_hosts": "fleet-config", "falcon_host_group_write remove_hosts": "fleet-config",
+		"falcon_firewall_write create_rule_group": "fleet-config", "falcon_firewall_write update_rule_group": "fleet-config",
+		"falcon_firewall_write delete_rule_groups": "fleet-config", "falcon_policy_write update_classes device_control": "fleet-config",
+		"falcon_identity_write create_rule": "fleet-config", "falcon_identity_write delete_rules": "fleet-config",
+		"falcon_identity_write triage": "triage", "falcon_identity_write tune": "detection-remove",
 
-		"falcon_host hide_host": "destructive", "falcon_host unhide_host": "destructive", "falcon_quarantine delete": "destructive",
-		"falcon_host reveal_uninstall_token": "uninstall-token",
+		"falcon_host_write hide_host": "destructive", "falcon_host_write unhide_host": "destructive", "falcon_quarantine_write delete": "destructive",
+		"falcon_host_write reveal_uninstall_token": "uninstall-token",
 
-		"falcon_workflow execute": "workflows", "falcon_workflow import": "workflows",
-		"falcon_workflow update": "workflows", "falcon_workflow enable": "workflows", "falcon_workflow disable": "workflows", "falcon_workflow delete": "workflows", "falcon_report launch": "workflows",
+		"falcon_workflow_write execute": "workflows", "falcon_workflow_write import": "workflows",
+		"falcon_workflow_write update": "workflows", "falcon_workflow_write enable": "workflows", "falcon_workflow_write disable": "workflows", "falcon_workflow_write delete": "workflows", "falcon_report_write launch": "workflows",
 
-		"falcon_rtr init_session": "rtr-read", "falcon_rtr pulse_session": "rtr-read", "falcon_rtr delete_session": "rtr-read",
-		"falcon_rtr run_command": "rtr-read", "falcon_rtr init_batch": "rtr-read", "falcon_rtr pulse_batch": "rtr-read",
-		"falcon_rtr run_batch_command": "rtr-read", "falcon_rtr run_responder_command": "rtr-respond",
+		"falcon_rtr_write init_session": "rtr-read", "falcon_rtr_write pulse_session": "rtr-read", "falcon_rtr_write delete_session": "rtr-read",
+		"falcon_rtr_write run_command": "rtr-read", "falcon_rtr_write init_batch": "rtr-read", "falcon_rtr_write pulse_batch": "rtr-read",
+		"falcon_rtr_write run_batch_command": "rtr-read", "falcon_rtr_write run_responder_command": "rtr-respond",
 
-		"falcon_ods create_scan": "scans", "falcon_ods schedule_scan": "scans", "falcon_ods cancel_scans": "scans", "falcon_ods delete_scheduled_scans": "scans",
-		"falcon_patch run_task": "it-automation", "falcon_patch run_live_query": "it-automation", "falcon_patch cancel_task_execution": "it-automation",
+		"falcon_ods_write create_scan": "scans", "falcon_ods_write schedule_scan": "scans", "falcon_ods_write cancel_scans": "scans", "falcon_ods_write delete_scheduled_scans": "scans",
+		"falcon_patch_write run_task": "it-automation", "falcon_patch_write run_live_query": "it-automation", "falcon_patch_write cancel_task_execution": "it-automation",
 	}
 	for _, typ := range []string{"ioa", "ml", "sensor_visibility", "certificate"} {
 		for _, a := range []string{"create", "update", "delete"} {
-			want["falcon_exclusion "+a+" "+typ] = "detection-remove"
+			want["falcon_exclusion_write "+a+" "+typ] = "detection-remove"
 		}
 	}
 	for _, typ := range []string{"prevention", "sensor_update", "firewall", "device_control", "response", "content_update"} {
 		for _, a := range []string{"create", "update", "delete", "perform", "set_precedence"} {
-			want["falcon_policy "+a+" "+typ] = "fleet-config"
+			want["falcon_policy_write "+a+" "+typ] = "fleet-config"
 		}
 	}
 	got := map[string]string{}
@@ -491,14 +498,14 @@ func TestNeverExposed(t *testing.T) {
 		{"action": "update", "policy_type": "sensor_update", "id": "p1", "body": map[string]any{"settings": map[string]any{"Uninstall_Protection": "DISABLED"}}},
 	} {
 		args["reason"] = "r"
-		if _, isErr, text := call("falcon_policy", args); !isErr || !strings.Contains(text, "uninstall") {
+		if _, isErr, text := call("falcon_policy_write", args); !isErr || !strings.Contains(text, "uninstall") {
 			t.Errorf("%v: %v %s", args, isErr, text)
 		}
 	}
 	if w := f.writes(); len(w) != 0 {
 		t.Errorf("sent %+v", w)
 	}
-	if _, isErr, text := call("falcon_policy", map[string]any{"action": "update", "policy_type": "sensor_update", "id": "p1", "reason": "r",
+	if _, isErr, text := call("falcon_policy_write", map[string]any{"action": "update", "policy_type": "sensor_update", "id": "p1", "reason": "r",
 		"body": map[string]any{"settings": map[string]any{"uninstall_protection": "ENABLED"}}}); isErr {
 		t.Error(text)
 	}
@@ -519,7 +526,7 @@ func TestIOCActionNeedsItsSide(t *testing.T) {
 		{"action": "update", "ids": []string{"i1", "i9"}, "body": map[string]any{"applied_globally": true}}, // i9 is an allow IOC
 	} {
 		args["reason"] = "r"
-		if _, isErr, text := call("falcon_ioc", args); !isErr {
+		if _, isErr, text := call("falcon_ioc_write", args); !isErr {
 			t.Errorf("%v accepted: %s", args, text)
 		}
 	}
@@ -528,13 +535,13 @@ func TestIOCActionNeedsItsSide(t *testing.T) {
 	}
 
 	call, _ = writeSession(t, []string{"detection-add", "detection-remove"}, 0, f)
-	if _, isErr, _ := call("falcon_ioc", map[string]any{"action": "update_allow", "ids": []string{"i1"}, "body": map[string]any{"severity": "low"}, "reason": "r"}); !isErr {
+	if _, isErr, _ := call("falcon_ioc_write", map[string]any{"action": "update_allow", "ids": []string{"i1"}, "body": map[string]any{"severity": "low"}, "reason": "r"}); !isErr {
 		t.Error("update_allow without an allow action accepted")
 	}
-	if _, isErr, _ := call("falcon_ioc", map[string]any{"action": "create_allow", "body": map[string]any{"type": "domain", "value": "x.test", "action": "detect"}, "reason": "r"}); !isErr {
+	if _, isErr, _ := call("falcon_ioc_write", map[string]any{"action": "create_allow", "body": map[string]any{"type": "domain", "value": "x.test", "action": "detect"}, "reason": "r"}); !isErr {
 		t.Error("create_allow with detect accepted")
 	}
-	if _, isErr, text := call("falcon_ioc", map[string]any{"action": "update_allow", "ids": []string{"i1"}, "body": map[string]any{"action": "allow"}, "reason": "r"}); isErr {
+	if _, isErr, text := call("falcon_ioc_write", map[string]any{"action": "update_allow", "ids": []string{"i1"}, "body": map[string]any{"action": "allow"}, "reason": "r"}); isErr {
 		t.Fatal(text)
 	}
 	if w := f.writes(); len(w) != 1 || w[0].Body != `{"comment":"r","indicators":[{"action":"allow","id":"i1"}]}` {
@@ -561,96 +568,96 @@ func TestDetectionFleetWorkflowWrites(t *testing.T) {
 		body         string
 	}
 	cases := []c{
-		{"falcon_ioc", map[string]any{"action": "create", "body": map[string]any{"type": "sha256", "value": "abc", "action": "prevent"}, "params": map[string]any{"retrodetects": true}},
+		{"falcon_ioc_write", map[string]any{"action": "create", "body": map[string]any{"type": "sha256", "value": "abc", "action": "prevent"}, "params": map[string]any{"retrodetects": true}},
 			"POST", "/iocs/entities/indicators/v1", "retrodetects=true", `{"comment":"r","indicators":[{"action":"prevent","type":"sha256","value":"abc"}]}`},
-		{"falcon_ioc", map[string]any{"action": "create_allow", "body": []any{map[string]any{"type": "domain", "value": "ok.test", "action": "allow"}}},
+		{"falcon_ioc_write", map[string]any{"action": "create_allow", "body": []any{map[string]any{"type": "domain", "value": "ok.test", "action": "allow"}}},
 			"POST", "/iocs/entities/indicators/v1", "", `{"comment":"r","indicators":[{"action":"allow","type":"domain","value":"ok.test"}]}`},
-		{"falcon_ioc", map[string]any{"action": "update", "filter": "type:'domain'", "confirm": "2", "body": map[string]any{"severity": "low"}},
+		{"falcon_ioc_write", map[string]any{"action": "update", "filter": "type:'domain'", "confirm": "2", "body": map[string]any{"severity": "low"}},
 			"PATCH", "/iocs/entities/indicators/v1", "", `{"comment":"r","indicators":[{"id":"i1","severity":"low"},{"id":"i2","severity":"low"}]}`},
-		{"falcon_ioc", map[string]any{"action": "delete", "ids": []string{"i1"}},
+		{"falcon_ioc_write", map[string]any{"action": "delete", "ids": []string{"i1"}},
 			"DELETE", "/iocs/entities/indicators/v1", "comment=r&ids=i1", ""},
 
-		{"falcon_custom_ioa", map[string]any{"action": "create_rule_group", "body": map[string]any{"name": "g", "platform": "windows"}},
+		{"falcon_custom_ioa_write", map[string]any{"action": "create_rule_group", "body": map[string]any{"name": "g", "platform": "windows"}},
 			"POST", "/ioarules/entities/rule-groups/v1", "", `{"comment":"r","name":"g","platform":"windows"}`},
-		{"falcon_custom_ioa", map[string]any{"action": "create_rule", "body": map[string]any{"rulegroup_id": "g1", "name": "n"}},
+		{"falcon_custom_ioa_write", map[string]any{"action": "create_rule", "body": map[string]any{"rulegroup_id": "g1", "name": "n"}},
 			"POST", "/ioarules/entities/rules/v1", "", `{"comment":"r","name":"n","rulegroup_id":"g1"}`},
-		{"falcon_custom_ioa", map[string]any{"action": "enable_rule_group", "id": "g1"},
+		{"falcon_custom_ioa_write", map[string]any{"action": "enable_rule_group", "id": "g1"},
 			"PATCH", "/ioarules/entities/rule-groups/v1", "", `{"comment":"r","description":"D","enabled":true,"id":"g1","name":"G","rulegroup_version":3}`},
-		{"falcon_custom_ioa", map[string]any{"action": "disable_rule_group", "id": "g1"},
+		{"falcon_custom_ioa_write", map[string]any{"action": "disable_rule_group", "id": "g1"},
 			"PATCH", "/ioarules/entities/rule-groups/v1", "", `{"comment":"r","description":"D","enabled":false,"id":"g1","name":"G","rulegroup_version":3}`},
-		{"falcon_custom_ioa", map[string]any{"action": "enable_rules", "id": "g1", "ids": []string{"1"}},
+		{"falcon_custom_ioa_write", map[string]any{"action": "enable_rules", "id": "g1", "ids": []string{"1"}},
 			"PATCH", "/ioarules/entities/rules/v2", "", `{"comment":"r","rule_updates":[{"description":"RD","disposition_id":10,"enabled":true,"field_values":[],"instance_id":"1","name":"R","pattern_severity":"high","rulegroup_version":3}],"rulegroup_id":"g1","rulegroup_version":3}`},
-		{"falcon_custom_ioa", map[string]any{"action": "disable_rules", "id": "g1", "ids": []string{"1"}},
+		{"falcon_custom_ioa_write", map[string]any{"action": "disable_rules", "id": "g1", "ids": []string{"1"}},
 			"PATCH", "/ioarules/entities/rules/v2", "", `{"comment":"r","rule_updates":[{"description":"RD","disposition_id":10,"enabled":false,"field_values":[],"instance_id":"1","name":"R","pattern_severity":"high","rulegroup_version":3}],"rulegroup_id":"g1","rulegroup_version":3}`},
-		{"falcon_custom_ioa", map[string]any{"action": "delete_rule_groups", "ids": []string{"g1"}},
+		{"falcon_custom_ioa_write", map[string]any{"action": "delete_rule_groups", "ids": []string{"g1"}},
 			"DELETE", "/ioarules/entities/rule-groups/v1", "comment=r&ids=g1", ""},
-		{"falcon_custom_ioa", map[string]any{"action": "delete_rules", "id": "g1", "ids": []string{"1"}},
+		{"falcon_custom_ioa_write", map[string]any{"action": "delete_rules", "id": "g1", "ids": []string{"1"}},
 			"DELETE", "/ioarules/entities/rules/v1", "comment=r&ids=1&rule_group_id=g1", ""},
 
-		{"falcon_exclusion", map[string]any{"action": "create", "exclusion_type": "ml", "body": map[string]any{"value": "/x", "groups": []any{"all"}}},
+		{"falcon_exclusion_write", map[string]any{"action": "create", "exclusion_type": "ml", "body": map[string]any{"value": "/x", "groups": []any{"all"}}},
 			"POST", "/exclusions/entities/exclusions/v2", "", `{"exclusions":[{"comment":"r","groups":["all"],"value":"/x"}]}`},
-		{"falcon_exclusion", map[string]any{"action": "update", "exclusion_type": "ml", "id": "e1", "body": map[string]any{"value": "/y"}},
+		{"falcon_exclusion_write", map[string]any{"action": "update", "exclusion_type": "ml", "id": "e1", "body": map[string]any{"value": "/y"}},
 			"PATCH", "/exclusions/entities/exclusions/v2", "", `{"comment":"r","id":"e1","value":"/y"}`},
-		{"falcon_exclusion", map[string]any{"action": "create", "exclusion_type": "sensor_visibility", "body": map[string]any{"value": "/x"}},
+		{"falcon_exclusion_write", map[string]any{"action": "create", "exclusion_type": "sensor_visibility", "body": map[string]any{"value": "/x"}},
 			"POST", "/policy/entities/sv-exclusions/v1", "", `{"comment":"r","value":"/x"}`},
-		{"falcon_exclusion", map[string]any{"action": "update", "exclusion_type": "ioa", "id": "e1", "body": map[string]any{"name": "n"}},
+		{"falcon_exclusion_write", map[string]any{"action": "update", "exclusion_type": "ioa", "id": "e1", "body": map[string]any{"name": "n"}},
 			"PATCH", "/exclusions/entities/ss-ioa-exclusions/v2", "", `{"exclusions":[{"comment":"r","id":"e1","name":"n"}]}`},
-		{"falcon_exclusion", map[string]any{"action": "create", "exclusion_type": "certificate", "body": map[string]any{"name": "n"}},
+		{"falcon_exclusion_write", map[string]any{"action": "create", "exclusion_type": "certificate", "body": map[string]any{"name": "n"}},
 			"POST", "/exclusions/entities/cert-based-exclusions/v1", "", `{"exclusions":[{"comment":"r","name":"n"}]}`},
-		{"falcon_exclusion", map[string]any{"action": "delete", "exclusion_type": "sensor_visibility", "ids": []string{"e1", "e2"}},
+		{"falcon_exclusion_write", map[string]any{"action": "delete", "exclusion_type": "sensor_visibility", "ids": []string{"e1", "e2"}},
 			"DELETE", "/policy/entities/sv-exclusions/v1", "comment=r&ids=e1&ids=e2", ""},
 
-		{"falcon_quarantine", map[string]any{"action": "release", "ids": []string{"q1"}},
+		{"falcon_quarantine_write", map[string]any{"action": "release", "ids": []string{"q1"}},
 			"PATCH", "/quarantine/entities/quarantined-files/v1", "", `{"action":"release","comment":"r","ids":["q1"]}`},
-		{"falcon_quarantine", map[string]any{"action": "unrelease", "ids": []string{"q1"}},
+		{"falcon_quarantine_write", map[string]any{"action": "unrelease", "ids": []string{"q1"}},
 			"PATCH", "/quarantine/entities/quarantined-files/v1", "", `{"action":"unrelease","comment":"r","ids":["q1"]}`},
-		{"falcon_quarantine", map[string]any{"action": "delete", "ids": []string{"q1"}},
+		{"falcon_quarantine_write", map[string]any{"action": "delete", "ids": []string{"q1"}},
 			"PATCH", "/quarantine/entities/quarantined-files/v1", "", `{"action":"delete","comment":"r","ids":["q1"]}`},
 
-		{"falcon_host", map[string]any{"action": "hide_host", "id": "aid-1", "confirm": "WS-0001"},
+		{"falcon_host_write", map[string]any{"action": "hide_host", "id": "aid-1", "confirm": "WS-0001"},
 			"POST", "/devices/entities/devices-actions/v2", "action_name=hide_host", `{"action_parameters":[{"name":"note","value":"r"}],"ids":["aid-1"]}`},
-		{"falcon_host", map[string]any{"action": "unhide_host", "id": "aid-1", "confirm": "WS-0001"},
+		{"falcon_host_write", map[string]any{"action": "unhide_host", "id": "aid-1", "confirm": "WS-0001"},
 			"POST", "/devices/entities/devices-actions/v2", "action_name=unhide_host", `{"action_parameters":[{"name":"note","value":"r"}],"ids":["aid-1"]}`},
-		{"falcon_host", map[string]any{"action": "suppress_detections", "id": "aid-1", "confirm": "WS-0001"},
+		{"falcon_host_write", map[string]any{"action": "suppress_detections", "id": "aid-1", "confirm": "WS-0001"},
 			"POST", "/devices/entities/devices-actions/v2", "action_name=detection_suppress", `{"action_parameters":[{"name":"note","value":"r"}],"ids":["aid-1"]}`},
-		{"falcon_host", map[string]any{"action": "unsuppress_detections", "id": "aid-1", "confirm": "WS-0001"},
+		{"falcon_host_write", map[string]any{"action": "unsuppress_detections", "id": "aid-1", "confirm": "WS-0001"},
 			"POST", "/devices/entities/devices-actions/v2", "action_name=detection_unsuppress", `{"action_parameters":[{"name":"note","value":"r"}],"ids":["aid-1"]}`},
 
-		{"falcon_host_group", map[string]any{"action": "create", "body": map[string]any{"name": "g", "group_type": "static"}},
+		{"falcon_host_group_write", map[string]any{"action": "create", "body": map[string]any{"name": "g", "group_type": "static"}},
 			"POST", "/devices/entities/host-groups/v1", "", `{"resources":[{"group_type":"static","name":"g"}]}`},
-		{"falcon_host_group", map[string]any{"action": "update", "id": "hg1", "body": map[string]any{"description": "d"}},
+		{"falcon_host_group_write", map[string]any{"action": "update", "id": "hg1", "body": map[string]any{"description": "d"}},
 			"PATCH", "/devices/entities/host-groups/v1", "", `{"resources":[{"description":"d","id":"hg1"}]}`},
-		{"falcon_host_group", map[string]any{"action": "delete", "ids": []string{"hg1"}},
+		{"falcon_host_group_write", map[string]any{"action": "delete", "ids": []string{"hg1"}},
 			"DELETE", "/devices/entities/host-groups/v1", "ids=hg1", ""},
-		{"falcon_host_group", map[string]any{"action": "add_hosts", "id": "hg1", "ids": []string{"a1", "a2"}},
+		{"falcon_host_group_write", map[string]any{"action": "add_hosts", "id": "hg1", "ids": []string{"a1", "a2"}},
 			"POST", "/devices/entities/host-group-actions/v1", "action_name=add-hosts", `{"action_parameters":[{"name":"filter","value":"device_id:['a1','a2']"}],"ids":["hg1"]}`},
-		{"falcon_host_group", map[string]any{"action": "remove_hosts", "id": "hg1", "ids": []string{"a1"}},
+		{"falcon_host_group_write", map[string]any{"action": "remove_hosts", "id": "hg1", "ids": []string{"a1"}},
 			"POST", "/devices/entities/host-group-actions/v1", "action_name=remove-hosts", `{"action_parameters":[{"name":"filter","value":"device_id:['a1']"}],"ids":["hg1"]}`},
 
-		{"falcon_firewall", map[string]any{"action": "create_rule_group", "body": map[string]any{"name": "g"}, "params": map[string]any{"clone_id": "c1"}},
+		{"falcon_firewall_write", map[string]any{"action": "create_rule_group", "body": map[string]any{"name": "g"}, "params": map[string]any{"clone_id": "c1"}},
 			"POST", "/fwmgr/entities/rule-groups/v1", "clone_id=c1&comment=r", `{"name":"g"}`},
-		{"falcon_firewall", map[string]any{"action": "update_rule_group", "body": map[string]any{"id": "g1", "rulegroup_version": 2}},
+		{"falcon_firewall_write", map[string]any{"action": "update_rule_group", "body": map[string]any{"id": "g1", "rulegroup_version": 2}},
 			"PATCH", "/fwmgr/entities/rule-groups/v1", "comment=r", `{"id":"g1","rulegroup_version":2}`},
-		{"falcon_firewall", map[string]any{"action": "delete_rule_groups", "ids": []string{"g1"}},
+		{"falcon_firewall_write", map[string]any{"action": "delete_rule_groups", "ids": []string{"g1"}},
 			"DELETE", "/fwmgr/entities/rule-groups/v1", "comment=r&ids=g1", ""},
 
-		{"falcon_workflow", map[string]any{"action": "execute", "params": map[string]any{"definition_id": "d1"}, "body": map[string]any{"x": 1}},
+		{"falcon_workflow_write", map[string]any{"action": "execute", "params": map[string]any{"definition_id": "d1"}, "body": map[string]any{"x": 1}},
 			"POST", "/workflows/entities/execute/v1", "definition_id=d1", `{"x":1}`},
-		{"falcon_report", map[string]any{"action": "launch", "id": "rp1"},
+		{"falcon_report_write", map[string]any{"action": "launch", "id": "rp1"},
 			"POST", "/reports/entities/scheduled-reports/execution/v1", "", `[{"id":"rp1"}]`},
-		{"falcon_report", map[string]any{"action": "update_ngsiem_report", "id": "sr1", "body": map[string]any{"enabled": false}},
+		{"falcon_report_write", map[string]any{"action": "update_ngsiem_report", "id": "sr1", "body": map[string]any{"enabled": false}},
 			"PATCH", "/ngsiem-content/entities/scheduled-reports/v1", "", `{"enabled":false,"id":"sr1"}`},
-		{"falcon_report", map[string]any{"action": "delete_ngsiem_reports", "ids": []string{"sr1"}, "params": map[string]any{"search_domain": "all"}},
+		{"falcon_report_write", map[string]any{"action": "delete_ngsiem_reports", "ids": []string{"sr1"}, "params": map[string]any{"search_domain": "all"}},
 			"DELETE", "/ngsiem-content/entities/scheduled-reports/v1", "ids=sr1&search_domain=all", ""},
-		{"falcon_host", map[string]any{"action": "create_containment_allowlist_rule", "body": map[string]any{"type": "ip_dns", "rule": "10.0.0.53", "label": "DNS"}},
+		{"falcon_host_write", map[string]any{"action": "create_containment_allowlist_rule", "body": map[string]any{"type": "ip_dns", "rule": "10.0.0.53", "label": "DNS"}},
 			"POST", "/customers/entities/containment-allowlist-rules/v1", "", `{"rules":[{"context":"containment","label":"DNS","rule":"10.0.0.53","type":"ip_dns"}]}`},
-		{"falcon_host", map[string]any{"action": "update_containment_allowlist_rule", "id": "r1", "body": map[string]any{"label": "L"}},
+		{"falcon_host_write", map[string]any{"action": "update_containment_allowlist_rule", "id": "r1", "body": map[string]any{"label": "L"}},
 			"PATCH", "/customers/entities/containment-allowlist-rules/v1", "", `{"rules":[{"context":"containment","id":"r1","label":"L"}]}`},
-		{"falcon_patch", map[string]any{"action": "cancel_executions", "ids": []string{"x1"}},
+		{"falcon_patch_write", map[string]any{"action": "cancel_executions", "ids": []string{"x1"}},
 			"DELETE", "/patch-mgmt/entities/deployment-executions/v1", "ids=x1", ""},
-		{"falcon_policy", map[string]any{"action": "update", "policy_type": "device_control", "id": "p1", "body": map[string]any{"usb_settings": map[string]any{"enforcement_mode": "MONITOR_ENFORCE"}}},
+		{"falcon_policy_write", map[string]any{"action": "update", "policy_type": "device_control", "id": "p1", "body": map[string]any{"usb_settings": map[string]any{"enforcement_mode": "MONITOR_ENFORCE"}}},
 			"PATCH", "", "", `{"policies":[{"id":"p1","usb_settings":{"enforcement_mode":"MONITOR_ENFORCE"}}]}`},
-		{"falcon_policy", map[string]any{"action": "update_classes", "policy_type": "device_control", "id": "p1", "body": map[string]any{"usb_classes": map[string]any{"classes": []any{map[string]any{"class": "MASS_STORAGE", "action": "BLOCK_ALL"}}}}},
+		{"falcon_policy_write", map[string]any{"action": "update_classes", "policy_type": "device_control", "id": "p1", "body": map[string]any{"usb_classes": map[string]any{"classes": []any{map[string]any{"class": "MASS_STORAGE", "action": "BLOCK_ALL"}}}}},
 			"PATCH", "/policy/entities/device-control-classes/v1", "", `{"policies":[{"id":"p1","usb_classes":{"classes":[{"action":"BLOCK_ALL","class":"MASS_STORAGE"}]}}]}`},
 	}
 	for _, p := range []struct{ typ, base, wrap string }{
@@ -658,16 +665,16 @@ func TestDetectionFleetWorkflowWrites(t *testing.T) {
 		{"device_control", "device-control", "policies"}, {"response", "response", "resources"}, {"content_update", "content-update", "resources"},
 	} {
 		cases = append(cases,
-			c{"falcon_policy", map[string]any{"action": "create", "policy_type": p.typ, "body": map[string]any{"name": "p"}},
+			c{"falcon_policy_write", map[string]any{"action": "create", "policy_type": p.typ, "body": map[string]any{"name": "p"}},
 				"POST", "", "", `{"` + p.wrap + `":[{"name":"p"}]}`},
-			c{"falcon_policy", map[string]any{"action": "update", "policy_type": p.typ, "id": "p1", "body": map[string]any{"description": "d"}},
+			c{"falcon_policy_write", map[string]any{"action": "update", "policy_type": p.typ, "id": "p1", "body": map[string]any{"description": "d"}},
 				"PATCH", "", "", `{"` + p.wrap + `":[{"description":"d","id":"p1"}]}`},
-			c{"falcon_policy", map[string]any{"action": "delete", "policy_type": p.typ, "ids": []string{"p1"}},
+			c{"falcon_policy_write", map[string]any{"action": "delete", "policy_type": p.typ, "ids": []string{"p1"}},
 				"DELETE", "", "ids=p1", ""},
-			c{"falcon_policy", map[string]any{"action": "perform", "policy_type": p.typ, "id": "p1", "params": map[string]any{"action_name": "add-host-group"},
+			c{"falcon_policy_write", map[string]any{"action": "perform", "policy_type": p.typ, "id": "p1", "params": map[string]any{"action_name": "add-host-group"},
 				"body": []any{map[string]any{"name": "group_id", "value": "hg1"}}},
 				"POST", "/policy/entities/" + p.base + "-actions/v1", "action_name=add-host-group", `{"action_parameters":[{"name":"group_id","value":"hg1"}],"ids":["p1"]}`},
-			c{"falcon_policy", map[string]any{"action": "set_precedence", "policy_type": p.typ, "ids": []string{"p2", "p1"}, "params": map[string]any{"platform_name": "Windows"}},
+			c{"falcon_policy_write", map[string]any{"action": "set_precedence", "policy_type": p.typ, "ids": []string{"p2", "p1"}, "params": map[string]any{"platform_name": "Windows"}},
 				"POST", "/policy/entities/" + p.base + "-precedence/v1", "", `{"ids":["p2","p1"],"platform_name":"Windows"}`},
 		)
 	}
@@ -693,16 +700,16 @@ func TestDetectionFleetWorkflowWrites(t *testing.T) {
 		tool string
 		args map[string]any
 	}{
-		{"falcon_custom_ioa", map[string]any{"action": "enable_rules", "id": "g1", "ids": []string{"9"}}},
-		{"falcon_host_group", map[string]any{"action": "add_hosts", "id": "hg1", "ids": []string{"a1'],hostname:*'"}}},
-		{"falcon_workflow", map[string]any{"action": "execute"}},
-		{"falcon_workflow", map[string]any{"action": "import", "body": map[string]any{"name": "w"}}},
-		{"falcon_policy", map[string]any{"action": "perform", "policy_type": "prevention", "id": "p1"}},
-		{"falcon_policy", map[string]any{"action": "update_classes", "policy_type": "device_control", "id": "p1", "body": map[string]any{"classes": []any{}}}},
-		{"falcon_policy", map[string]any{"action": "update_classes", "policy_type": "device_control", "id": "p1", "body": map[string]any{}}},
-		{"falcon_policy", map[string]any{"action": "update", "policy_type": "device_control", "id": "p1", "body": map[string]any{"settings": map[string]any{"enforcement_mode": "MONITOR_ENFORCE"}}}},
-		{"falcon_policy", map[string]any{"action": "create", "policy_type": "device_control", "body": map[string]any{"name": "n", "platform_name": "Windows", "settings": map[string]any{}}}},
-		{"falcon_exclusion", map[string]any{"action": "update", "exclusion_type": "ml", "body": map[string]any{"value": "/y"}}},
+		{"falcon_custom_ioa_write", map[string]any{"action": "enable_rules", "id": "g1", "ids": []string{"9"}}},
+		{"falcon_host_group_write", map[string]any{"action": "add_hosts", "id": "hg1", "ids": []string{"a1'],hostname:*'"}}},
+		{"falcon_workflow_write", map[string]any{"action": "execute"}},
+		{"falcon_workflow_write", map[string]any{"action": "import", "body": map[string]any{"name": "w"}}},
+		{"falcon_policy_write", map[string]any{"action": "perform", "policy_type": "prevention", "id": "p1"}},
+		{"falcon_policy_write", map[string]any{"action": "update_classes", "policy_type": "device_control", "id": "p1", "body": map[string]any{"classes": []any{}}}},
+		{"falcon_policy_write", map[string]any{"action": "update_classes", "policy_type": "device_control", "id": "p1", "body": map[string]any{}}},
+		{"falcon_policy_write", map[string]any{"action": "update", "policy_type": "device_control", "id": "p1", "body": map[string]any{"settings": map[string]any{"enforcement_mode": "MONITOR_ENFORCE"}}}},
+		{"falcon_policy_write", map[string]any{"action": "create", "policy_type": "device_control", "body": map[string]any{"name": "n", "platform_name": "Windows", "settings": map[string]any{}}}},
+		{"falcon_exclusion_write", map[string]any{"action": "update", "exclusion_type": "ml", "body": map[string]any{"value": "/y"}}},
 	} {
 		f.reset()
 		tc.args["reason"] = "r"
@@ -715,7 +722,7 @@ func TestDetectionFleetWorkflowWrites(t *testing.T) {
 func TestEmptyWriteReplyNamesTargets(t *testing.T) {
 	f := &fakeWrites{}
 	call, _ := writeSession(t, []string{"detection-remove"}, 0, f)
-	out, isErr, text := call("falcon_custom_ioa", map[string]any{"action": "delete_rule_groups", "ids": []string{"g1"}, "reason": "r"})
+	out, isErr, text := call("falcon_custom_ioa_write", map[string]any{"action": "delete_rule_groups", "ids": []string{"g1"}, "reason": "r"})
 	if isErr {
 		t.Fatal(text)
 	}
@@ -728,7 +735,7 @@ func TestWorkflowImportSendsYAMLFile(t *testing.T) {
 	f := &fakeWrites{}
 	call, _ := writeSession(t, []string{"workflows"}, 0, f)
 	yaml := "name: w\ntrigger:\n  type: On demand\n"
-	if _, isErr, text := call("falcon_workflow", map[string]any{"action": "import", "body": yaml, "params": map[string]any{"validate_only": "true"}, "reason": "r"}); isErr {
+	if _, isErr, text := call("falcon_workflow_write", map[string]any{"action": "import", "body": yaml, "params": map[string]any{"validate_only": "true"}, "reason": "r"}); isErr {
 		t.Fatal(text)
 	}
 	w := f.writes()
@@ -745,7 +752,7 @@ func TestRawReturnsReplyAsSent(t *testing.T) {
 		"GET /workflows/entities/execution-results/v1":   {http.StatusOK, `{"meta":{"trace_id":"t2"},"resources":[{"id":"e1","extra":1}]}`},
 	}}
 	call, _ := writeSession(t, []string{"workflows"}, 0, f)
-	out, isErr, text := call("falcon_workflow", map[string]any{"action": "import", "body": "name: w\n", "raw": true, "reason": "r"})
+	out, isErr, text := call("falcon_workflow_write", map[string]any{"action": "import", "body": "name: w\n", "raw": true, "reason": "r"})
 	if b, _ := json.Marshal(out["raw"]); isErr || !strings.Contains(string(b), `"message":"unknown action"`) || !strings.Contains(string(b), `"valid":false`) {
 		t.Errorf("write raw: %s %v", text, out)
 	}
@@ -772,7 +779,7 @@ func TestWorkflowDefinitionWrites(t *testing.T) {
 	} {
 		f.reset()
 		c.args["reason"] = "r"
-		if _, isErr, text := call("falcon_workflow", c.args); isErr {
+		if _, isErr, text := call("falcon_workflow_write", c.args); isErr {
 			t.Fatalf("%v: %s", c.args["action"], text)
 		}
 		w := f.writes()
@@ -780,7 +787,7 @@ func TestWorkflowDefinitionWrites(t *testing.T) {
 			t.Errorf("%v: writes = %+v", c.args["action"], w)
 		}
 	}
-	if _, isErr, text := call("falcon_workflow", map[string]any{"action": "update", "body": map[string]any{"name": "w"}, "reason": "r"}); !isErr || !strings.Contains(text, "with its id") {
+	if _, isErr, text := call("falcon_workflow_write", map[string]any{"action": "update", "body": map[string]any{"name": "w"}, "reason": "r"}); !isErr || !strings.Contains(text, "with its id") {
 		t.Errorf("update without id: %s", text)
 	}
 }
@@ -793,13 +800,13 @@ func TestRevealUninstallToken(t *testing.T) {
 		"POST /policy/combined/reveal-uninstall-token/v1": {200, `{"resources":[{"device_id":"aid-1","uninstall_token":"tok"}]}`},
 	}}
 	call, logs := writeSession(t, []string{"uninstall-token"}, 0, f)
-	if _, isErr, text := call("falcon_host", map[string]any{"action": "reveal_uninstall_token", "id": "MAINTENANCE", "confirm": "MAINTENANCE", "reason": "bulk"}); !isErr || !strings.Contains(text, "no host") {
+	if _, isErr, text := call("falcon_host_write", map[string]any{"action": "reveal_uninstall_token", "id": "MAINTENANCE", "confirm": "MAINTENANCE", "reason": "bulk"}); !isErr || !strings.Contains(text, "no host") {
 		t.Errorf("bulk token: %s", text)
 	}
 	if w := f.writes(); len(w) != 0 {
 		t.Fatalf("sent %+v", w)
 	}
-	out, isErr, text := call("falcon_host", map[string]any{"action": "reveal_uninstall_token", "id": "aid-1", "confirm": "WS-0001", "reason": "reinstall sensor"})
+	out, isErr, text := call("falcon_host_write", map[string]any{"action": "reveal_uninstall_token", "id": "aid-1", "confirm": "WS-0001", "reason": "reinstall sensor"})
 	if isErr || !strings.Contains(fmt.Sprint(out["results"]), "tok") {
 		t.Fatalf("%s %v", text, out)
 	}
@@ -812,7 +819,7 @@ func TestRevealUninstallToken(t *testing.T) {
 
 	// Without the capability the action is not offered.
 	call, _ = writeSession(t, []string{"destructive"}, 0, f)
-	if _, isErr, _ := call("falcon_host", map[string]any{"action": "reveal_uninstall_token", "id": "aid-1", "confirm": "WS-0001", "reason": "r"}); !isErr {
+	if _, isErr, _ := call("falcon_host_write", map[string]any{"action": "reveal_uninstall_token", "id": "aid-1", "confirm": "WS-0001", "reason": "r"}); !isErr {
 		t.Error("revealed without uninstall-token")
 	}
 }
@@ -822,7 +829,7 @@ func TestIdentityWrites(t *testing.T) {
 	call, logs := writeSession(t, []string{"triage", "detection-remove", "fleet-config"}, 0, f)
 
 	f.replies = map[string]reply{"POST /identity-protection/combined/graphql/v1": {200, `{"data":{"markEntities":{"updatedEntities":[{"entityId":"e1","watched":false}],"failures":[]}}}`}}
-	out, isErr, msg := call("falcon_identity", map[string]any{"action": "triage", "params": map[string]any{"mutation": "markEntities"},
+	out, isErr, msg := call("falcon_identity_write", map[string]any{"action": "triage", "params": map[string]any{"mutation": "markEntities"},
 		"body": map[string]any{"entityQuery": map[string]any{"samAccountNames": []string{"jdoe"}}}, "reason": "r"})
 	if isErr {
 		t.Fatal(msg)
@@ -842,7 +849,7 @@ func TestIdentityWrites(t *testing.T) {
 	// A listed mutation under the other action, and an unlisted one, are refused unsent.
 	f.reset()
 	for _, m := range []string{"classifyUserEntities", "deleteEverything"} {
-		if _, isErr, _ := call("falcon_identity", map[string]any{"action": "triage", "params": map[string]any{"mutation": m}, "body": map[string]any{"x": 1}, "reason": "r"}); !isErr {
+		if _, isErr, _ := call("falcon_identity_write", map[string]any{"action": "triage", "params": map[string]any{"mutation": m}, "body": map[string]any{"x": 1}, "reason": "r"}); !isErr {
 			t.Errorf("%s: not refused", m)
 		}
 	}
@@ -852,7 +859,7 @@ func TestIdentityWrites(t *testing.T) {
 
 	// GraphQL fails with a 200: the write fails, and is sent once.
 	f.replies = map[string]reply{"POST /identity-protection/combined/graphql/v1": {200, `{"data":null,"errors":[{"message":"bad input"}]}`}}
-	if _, isErr, msg := call("falcon_identity", map[string]any{"action": "tune", "params": map[string]any{"mutation": "classifyUserEntities"}, "body": map[string]any{"x": 1}, "reason": "r"}); !isErr || !strings.Contains(msg, "bad input") {
+	if _, isErr, msg := call("falcon_identity_write", map[string]any{"action": "tune", "params": map[string]any{"mutation": "classifyUserEntities"}, "body": map[string]any{"x": 1}, "reason": "r"}); !isErr || !strings.Contains(msg, "bad input") {
 		t.Errorf("isErr %v, msg %q", isErr, msg)
 	}
 	if !strings.Contains(logs.String(), `"msg":"falcon write failed"`) {
@@ -861,7 +868,7 @@ func TestIdentityWrites(t *testing.T) {
 
 	f.reset()
 	f.replies = map[string]reply{"POST /identity-protection/combined/graphql/v1": {502, `{}`}}
-	call("falcon_identity", map[string]any{"action": "triage", "params": map[string]any{"mutation": "unmarkEntities"}, "body": map[string]any{"x": 1}, "reason": "r"})
+	call("falcon_identity_write", map[string]any{"action": "triage", "params": map[string]any{"mutation": "unmarkEntities"}, "body": map[string]any{"x": 1}, "reason": "r"})
 	if n := len(f.writes()); n != 1 {
 		t.Errorf("mutation sent %d times on a 502", n)
 	}
@@ -880,15 +887,15 @@ func TestIdentityWrites(t *testing.T) {
 		{map[string]any{"name": "n", "action": "BLOCK", "simulationMode": true, "sourceUser": map[string]any{"entityId": map[string]any{"options": map[string]any{}}}}, "only include and exclude"},
 		{map[string]any{"name": "n", "action": "BLOCK", "simulationMode": false, "activity": map[string]any{"accessType": map[string]any{"include": []any{"REMOTE_DESKTOP"}}}}, "applies to everyone"},
 	} {
-		if _, isErr, msg := call("falcon_identity", map[string]any{"action": "create_rule", "body": c.body, "reason": "r"}); !isErr || !strings.Contains(msg, c.want) {
+		if _, isErr, msg := call("falcon_identity_write", map[string]any{"action": "create_rule", "body": c.body, "reason": "r"}); !isErr || !strings.Contains(msg, c.want) {
 			t.Errorf("%v: isErr %v, msg %q", c.body, isErr, msg)
 		}
 	}
 	if w := f.writes(); len(w) != 0 {
 		t.Errorf("sent %+v", w)
 	}
-	call("falcon_identity", map[string]any{"action": "create_rule", "body": map[string]any{"name": "n", "action": "BLOCK", "simulationMode": true}, "reason": "r"})
-	call("falcon_identity", map[string]any{"action": "delete_rules", "ids": []string{"r1"}, "reason": "r"})
+	call("falcon_identity_write", map[string]any{"action": "create_rule", "body": map[string]any{"name": "n", "action": "BLOCK", "simulationMode": true}, "reason": "r"})
+	call("falcon_identity_write", map[string]any{"action": "delete_rules", "ids": []string{"r1"}, "reason": "r"})
 	w = f.writes()
 	if len(w) != 2 || w[0].Method+" "+w[0].Path != "POST /identity-protection/entities/policy-rules/v1" || w[0].Body != `{"action":"BLOCK","name":"n","simulationMode":true}` ||
 		w[1].Method+" "+w[1].Path != "DELETE /identity-protection/entities/policy-rules/v1" || w[1].Query != "ids=r1" {
@@ -970,7 +977,7 @@ func TestBackgroundFilterWrite(t *testing.T) {
 		}
 	}
 	update := func(call session, confirm string) (map[string]any, bool, string) {
-		return call("falcon_alert", map[string]any{"action": "update", "filter": "status:'new'", "confirm": confirm,
+		return call("falcon_alert_write", map[string]any{"action": "update", "filter": "status:'new'", "confirm": confirm,
 			"params": map[string]any{"update_status": "closed"}, "reason": "r"})
 	}
 	wait := func(call session, id string) map[string]any {
@@ -1050,4 +1057,31 @@ func TestBackgroundFilterWrite(t *testing.T) {
 		t.Errorf("status %v, %d batches", st, len(b))
 	}
 	once(closed)
+}
+
+// With every capability on, a tool that can write ends in _write and every
+// other tool is read-only, so a client can allow falcon tools and ask before
+// each *_write one.
+func TestOnlyWriteToolsWrite(t *testing.T) {
+	cfg := &config.Config{Allow: map[string]bool{}, MaxBulk: 1000}
+	for _, c := range config.Capabilities {
+		cfg.Allow[c] = true
+	}
+	tl := listTools(t, sessionWith(t, cfg, nil, http.StatusCreated, (&fakeWrites{}).ServeHTTP))
+	if tl["falcon_api_write"] == nil || tl["falcon_host_write"] == nil {
+		t.Fatalf("write tools missing: %v", slices.Collect(maps.Keys(tl)))
+	}
+	for name, x := range tl {
+		if w := strings.HasSuffix(name, writeSuffix); w == x.Annotations.ReadOnlyHint {
+			t.Errorf("%s: read-only %v", name, x.Annotations.ReadOnlyHint)
+		}
+	}
+	for _, x := range Tools() {
+		if w := slices.ContainsFunc(x.Actions, isWrite); w != strings.HasSuffix(x.Name, writeSuffix) || (w && slices.ContainsFunc(x.Actions, func(a Action) bool { return !isWrite(a) })) {
+			t.Errorf("%s mixes or misnames writes", x.Name)
+		}
+		if tl[x.Name] == nil {
+			t.Errorf("%s not listed with every capability on", x.Name)
+		}
+	}
 }

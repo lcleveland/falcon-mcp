@@ -105,11 +105,36 @@ func (a Action) scope() string {
 	return op.Scope
 }
 
-// Tools is the whole tool table, in registration order.
+// Tools is the whole tool table, in registration order. Each table tool's
+// writes are split into their own <name>_write tool, so a client can allow
+// every read tool and ask before each *_write one; the read tool keeps the
+// name and every non-write action.
 func Tools() []Tool {
 	var all []Tool
-	for _, t := range [][]Tool{respondTools, hostsTools, preventTools, intelTools, siemTools, exposureTools, identityTools, aiTools} {
-		all = append(all, t...)
+	for _, ts := range [][]Tool{respondTools, hostsTools, preventTools, intelTools, siemTools, exposureTools, identityTools, aiTools} {
+		for _, t := range ts {
+			r, w := t, t
+			r.Actions, w.Actions = nil, nil
+			for _, a := range t.Actions {
+				if isWrite(a) {
+					w.Actions = append(w.Actions, a)
+				} else {
+					r.Actions = append(r.Actions, a)
+				}
+			}
+			if len(r.Actions) > 0 {
+				all = append(all, r)
+			}
+			if len(w.Actions) > 0 {
+				w.Name += writeSuffix
+				w.Title += " (writes)"
+				w.Description = "Writes for " + t.Name + ": " + w.Description
+				all = append(all, w)
+			}
+		}
 	}
 	return all
 }
+
+// writeSuffix ends the name of every tool that can write.
+const writeSuffix = "_write"
