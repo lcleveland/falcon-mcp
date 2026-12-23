@@ -185,7 +185,8 @@ in
         };
       };
     in
-    assert builtins.fromJSON (etc { }).${file}.text == rules "falcon" || throw "claude-code: default rules";
+    assert
+      builtins.fromJSON (etc { }).${file}.text == rules "falcon" || throw "claude-code: default rules";
     assert
       builtins.fromJSON (etc { claudeCode.serverName = "cs"; }).${file}.text == rules "cs"
       || throw "claude-code: serverName";
