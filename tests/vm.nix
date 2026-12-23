@@ -280,9 +280,11 @@ pkgs.testers.runNixOSTest {
     with subtest("a full MCP session: status, search, triage write"):
         print(machine.succeed("mcp-session"))
 
-    with subtest("Claude Code allows the read tools and asks before *_write ones"):
+    with subtest("Claude Code allows the read tools and leaves *_write ones to prompt"):
         settings = json.loads(machine.succeed("cat /etc/claude-code/managed-settings.d/falcon-mcp.json"))
-        assert settings == {"permissions": {"allow": ["mcp__falcon__*"], "ask": ["mcp__falcon__*_write"]}}, settings
+        allow = settings["permissions"]["allow"]
+        assert list(settings["permissions"]) == ["allow"], settings
+        assert "mcp__falcon__falcon_status" in allow and not any(a.endswith("_write") or "*" in a for a in allow), allow
 
     with subtest("the secret reached the token endpoint and the bearer reached the API"):
         machine.succeed("grep -qxF ${clientSecret} /tmp/stub-secrets")

@@ -219,7 +219,7 @@ in
       permissions = mkOption {
         type = types.bool;
         default = true;
-        description = "Install a Claude Code managed-settings drop-in that allows this server's read tools without a prompt and asks before every *_write tool. Rules use claudeCode.serverName, the name the server was added to Claude Code under.";
+        description = "Install a Claude Code managed-settings drop-in that allows this server's read tools without a prompt. *_write tools get Claude Code's normal prompt, where \"don't ask again\" can allow one for good. Rules use claudeCode.serverName, the name the server was added to Claude Code under.";
       };
       serverName = mkOption {
         type = types.str;
@@ -235,8 +235,10 @@ in
     (mkIf (cfg.enable && cfg.claudeCode.permissions) {
       environment.etc."claude-code/managed-settings.d/falcon-mcp.json".text = builtins.toJSON {
         permissions = {
-          allow = [ "mcp__${cfg.claudeCode.serverName}__*" ];
-          ask = [ "mcp__${cfg.claudeCode.serverName}__*_write" ];
+          # Reads only, by name: an ask rule would beat any later "don't ask again".
+          allow = map (t: "mcp__${cfg.claudeCode.serverName}__${t}") (
+            lib.importJSON ../internal/tools/claude_read_tools.json
+          );
         };
       };
     })

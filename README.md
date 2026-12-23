@@ -18,7 +18,7 @@ The server is read-only by default. Writes are turned on per **capability** (tri
 | identity | `falcon_identity` (Identity Protection GraphQL and policy rules), `falcon_permission` (console permissions, read-only) |
 | ai | `falcon_guardian` (AIDR: AI agents seen on hosts), `falcon_agentworks` (Charlotte AI AgentWorks) |
 
-Every tool takes an `action`; each tool's description lists its actions and what they take. A tool's write actions live in a separate `<tool>_write` tool (for example `falcon_host_write contain`), listed only while one of its capabilities is on; every tool whose name does not end in `_write` is read-only, so a client can allow `falcon_*` tools and ask before each `*_write` one (a test enforces this):
+Every tool takes an `action`; each tool's description lists its actions and what they take. A tool's write actions live in a separate `<tool>_write` tool (for example `falcon_host_write contain`), listed only while one of its capabilities is on; every tool whose name does not end in `_write` is read-only, so a client can allow the read tools and leave each `*_write` one to prompt (a test enforces this, and keeps `internal/tools/claude_read_tools.json`, the list the NixOS module allows, in step):
 
 | Tool | Read actions | `<tool>_write` actions (capability) |
 |---|---|---|
@@ -334,7 +334,7 @@ Scopes the server uses that are not in that list; find them by name:
 | `http.authTokenFile` | none | required for a non-loopback `addr` |
 | `logLevel` | `info` | |
 | `extraArgs` | `[ ]` | e.g. `--request-timeout`; never put a secret here |
-| `claudeCode.permissions` | `true` | with `enable`, installs `/etc/claude-code/managed-settings.d/falcon-mcp.json`: Claude Code allows the read tools without a prompt and asks before every `*_write` tool |
+| `claudeCode.permissions` | `true` | with `enable`, installs `/etc/claude-code/managed-settings.d/falcon-mcp.json`: Claude Code allows the read tools without a prompt; each `*_write` tool gets the normal prompt, where "don't ask again" allows it for good |
 | `claudeCode.serverName` | `falcon` | the name the server was added to Claude Code under; the rules match `mcp__<name>__*` |
 
 `overlays.default` provides `pkgs.falcon-mcp`.

@@ -1084,4 +1084,11 @@ func TestOnlyWriteToolsWrite(t *testing.T) {
 			t.Errorf("%s not listed with every capability on", x.Name)
 		}
 	}
+	var reads []string
+	for name := range tl {
+		if !strings.HasSuffix(name, writeSuffix) {
+			reads = append(reads, name)
+		}
+	}
+	checkReadTools(t, reads)
 }
