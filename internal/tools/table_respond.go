@@ -58,7 +58,7 @@ var respondTools = []Tool{
 				Guide: "falcon://cases/aggregates/fql-guide"},
 			{Name: "aggregate_file_details", Help: "file buckets for case ids (ids); body is a list of aggregation requests.", Kind: Aggregate, Op: "aggregates_file_details_post_v1", TakesIDs: true,
 				Guide: "falcon://cases/file-aggregates/fql-guide"},
-			{Name: "create", Help: "create a case (case writes have no comment field: the reason is audit-logged only); body {name, description, severity, status, assigned_to_user_uuid, tags, template: {id}, evidence: {alerts: [{id}], events: [{id}]}}.",
+			{Name: "create", Help: "create a case (the reason is audit-logged only, not written to the case); body {name, description, severity, status, assigned_to_user_uuid, tags, template: {id}, evidence: {alerts: [{id}], events: [{id}]}}.",
 				Kind: Write, Capability: "triage", Op: "entities_cases_put_v2", Inputs: []string{"body"}, Send: caseCreate},
 			{Name: "update", Help: "update case id; body is the fields to set {name, description, severity, status, assigned_to_user_uuid, remove_user_assignment, custom_fields, template}.",
 				Kind: Write, Capability: "triage", Op: "entities_cases_patch_v2", Inputs: []string{"id", "body"}, Send: caseUpdate},
